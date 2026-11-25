@@ -203,41 +203,38 @@ export default function ProfilePage({ user, onUpdateUser }) {
     return "simulated-registered-biometric";
   };
 
-  // Memulai pemindaian multi-sudut untuk pendaftaran awal
+  // Memulai pemindaian multi-sudut untuk pendaftaran awal:
+  // Saat tombol ditekan (posisi wajah lurus ke depan), foto POV depan langsung dikunci,
+  // lalu dilanjutkan pemindaian sudut kiri, kanan, dan atas/bawah.
   const startFullBiometricScan = () => {
-    frontFacePhotoRef.current = null;
-    setIsScanningAngles(true);
-    setCurrentAngleIndex(0);
-    setCompletedAngles({ front: false, left: false, right: false, vertical: false });
+    const frontPhoto = snapFrame();
+    frontFacePhotoRef.current = frontPhoto;
     setTempCapturedFace(null);
+    setCompletedAngles({ front: true, left: false, right: false, vertical: false });
+    setCurrentAngleIndex(1); // Langsung lanjut ke tahap 2 (Toleh Kiri)
+    setIsScanningAngles(true);
     playChime("step");
   };
 
-  // Otomatis berpindah sudut pendaftaran
+  // Otomatis berpindah sudut pendaftaran (Kiri -> Kanan -> Atas/Bawah)
   useEffect(() => {
     if (!isScanningAngles) return;
 
     angleTimerRef.current = setTimeout(() => {
       const currentAngle = SCAN_ANGLES[currentAngleIndex];
-
-      // Simpan foto profil hanya dari POV depan (tahap pertama)
-      if (currentAngle.id === "front") {
-        frontFacePhotoRef.current = snapFrame();
-      }
-
       setCompletedAngles((prev) => ({ ...prev, [currentAngle.id]: true }));
 
       if (currentAngleIndex < SCAN_ANGLES.length - 1) {
         setCurrentAngleIndex((prev) => prev + 1);
         playChime("step");
       } else {
-        // Ke-4 sudut selesai diidentifikasi; foto yang disimpan adalah wajah POV depan
+        // Ke-4 sudut selesai diidentifikasi; foto yang disimpan adalah wajah POV depan yang dikunci di awal
         setIsScanningAngles(false);
         const frontPhoto = frontFacePhotoRef.current || snapFrame();
         setTempCapturedFace(frontPhoto);
         playChime("success");
       }
-    }, 1500);
+    }, 2000);
 
     return () => {
       if (angleTimerRef.current) clearTimeout(angleTimerRef.current);
@@ -1469,7 +1466,7 @@ export default function ProfilePage({ user, onUpdateUser }) {
                   }}
                 >
                   <ScanFace size={18} />
-                  <span>Mulai Pindai Biometrik 4 Sudut Wajah</span>
+                  <span>Hadap Lurus & Mulai Pindai 4 Sudut</span>
                 </button>
               )}
             </div>
