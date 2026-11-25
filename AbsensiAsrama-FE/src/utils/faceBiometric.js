@@ -1,8 +1,10 @@
 /**
  * Utilitas Biometrik Wajah (Client-Side Feature Extraction & Verification)
- * Mengambil crop area wajah bagian tengah (mengabaikan latar belakang ruangan),
- * lalu membandingkan struktur luminansi ternormalisasi (NCC), kontur tepi Sobel,
- * proporsi blok spasial 4x4, dan krominansi kulit wajah.
+ * - Mengambil crop persegi bagian tengah video agar rasio pendaftaran & presensi seragam (1:1).
+ * - Fokus hanya pada area dalam wajah (mengabaikan tembok/latar belakang ruangan).
+ * - Menggunakan 3x3 smoothing + pencarian pergeseran kecil (best-alignment ±2px) agar
+ *   pemilik akun tidak tertolak karena sedikit bergeser, namun tetap menolak wajah orang lain
+ *   berdasarkan NCC luminansi, kontur tepi Sobel, proporsi 4x4, dan krominansi kulit.
  */
 
 export function captureCenterSquareFromVideo(video, mirror = true, outputSize = 480) {
@@ -36,7 +38,7 @@ function loadImage(src) {
   });
 }
 
-function extractFeaturesFromImage(img) {
+function extractFeaturesFromImage(img, offsetXRatio = 0, offsetYRatio = 0) {
   const size = 48;
   const canvas = document.createElement("canvas");
   canvas.width = size;
@@ -46,17 +48,16 @@ function extractFeaturesFromImage(img) {
   // Fokus hanya pada area wajah di bagian tengah gambar (abaikan latar belakang)
   const iw = img.naturalWidth || img.width || 480;
   const ih = img.naturalHeight || img.height || 480;
-  const cropW = iw * 0.56;
-  const cropH = ih * 0.66;
-  const cropX = (iw - cropW) / 2;
-  const cropY = ih * 0.16;
+  const cropW = iw * 0.54;
+  const cropH = ih * 0.64;
+  const cropX = Math.max(0, Math.min(iw - cropW, (iw - cropW) / 2 + iw * offsetXRatio));
+  const cropY = Math.max(0, Math.min(ih - cropH, ih * 0.17 + ih * offsetYRatio));
 
   ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, size, size);
   const rgba = ctx.getImageData(0, 0, size, size).data;
 
   const n = size * size;
-  const gray = new Float32Array(n);
-  let sumGray = 0;
+  const rawGray = new Float32Array(n);
   let sumCb = 0;
   let sumCr = 0;
 
@@ -64,14 +65,32 @@ function extractFeaturesFromImage(img) {
     const r = rgba[i * 4];
     const g = rgba[i * 4 + 1];
     const b = rgba[i * 4 + 2];
-    const y = 0.299 * r + 0.587 * g + 0.114 * b;
-    gray[i] = y;
-    sumGray += y;
+    rawGray[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+    sumCb += 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+    sumCr += 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+  }
 
-    const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
-    const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
-    sumCb += cb;
-    sumCr += cr;
+  // 3x3 Box/Gaussian smoothing untuk meredam noise kamera
+  const gray = new Float32Array(n);
+  let sumGray = 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let acc = 0;
+      let cnt = 0;
+      for (let ky = -1; ky <= 1; ky++) {
+        for (let kx = -1; kx <= 1; kx++) {
+          const ny = y + ky;
+          const nx = x + kx;
+          if (ny >= 0 && ny < size && nx >= 0 && nx < size) {
+            acc += rawGray[ny * size + nx];
+            cnt++;
+          }
+        }
+      }
+      const val = acc / cnt;
+      gray[y * size + x] = val;
+      sumGray += val;
+    }
   }
 
   const meanGray = sumGray / n;
@@ -118,7 +137,7 @@ function extractFeaturesFromImage(img) {
 
   // 3. 4x4 spatial block averages of normGray
   const blocks = new Float32Array(16);
-  const blockSize = size / 4; // 12
+  const blockSize = size / 4;
   for (let by = 0; by < 4; by++) {
     for (let bx = 0; bx < 4; bx++) {
       let bSum = 0;
@@ -169,50 +188,65 @@ export async function compareFaceBiometrics(capturedSrc, registeredSrc) {
 
   try {
     const [img1, img2] = await Promise.all([loadImage(capturedSrc), loadImage(registeredSrc)]);
-    const f1 = extractFeaturesFromImage(img1);
-    const f2 = extractFeaturesFromImage(img2);
+    const f2 = extractFeaturesFromImage(img2, 0, 0);
 
-    // Jika gambar terlalu gelap/polos (misal kamera tertutup tangan)
-    if (f1.stdGray < 8) {
-      return {
-        isMatch: false,
-        score: 12.0,
-        reason: "Wajah tidak terlihat jelas (gambar terlalu gelap atau tertutup)."
-      };
+    // Cari alignment terbaik dengan pergeseran kecil (±4% lebar/tinggi) agar toleran terhadap gerakan alami kepala
+    const shifts = [-0.04, 0, 0.04];
+    let bestResult = null;
+
+    for (const dy of shifts) {
+      for (const dx of shifts) {
+        const f1 = extractFeaturesFromImage(img1, dx, dy);
+
+        if (f1.stdGray < 8) {
+          return {
+            isMatch: false,
+            score: 12.0,
+            reason: "Wajah tidak terlihat jelas (gambar terlalu gelap atau kamera tertutup)."
+          };
+        }
+
+        const ncc = cosineSimilarity(f1.normGray, f2.normGray);
+        const nccScore = Math.max(0, Math.min(100, ncc * 100));
+
+        const edgeCos = cosineSimilarity(f1.edges, f2.edges);
+        const edgeScore = Math.max(0, Math.min(100, edgeCos * 100));
+
+        const blockCos = cosineSimilarity(f1.blocks, f2.blocks);
+        const blockScore = Math.max(0, Math.min(100, blockCos * 100));
+
+        const chromaDiff = Math.sqrt(
+          Math.pow(f1.meanCb - f2.meanCb, 2) + Math.pow(f1.meanCr - f2.meanCr, 2)
+        );
+        const chromaScore = Math.max(0, Math.min(100, 100 - chromaDiff * 2.5));
+
+        const finalScore = Number(
+          (0.35 * nccScore + 0.35 * edgeScore + 0.2 * blockScore + 0.1 * chromaScore).toFixed(1)
+        );
+
+        if (!bestResult || finalScore > bestResult.score) {
+          bestResult = {
+            score: finalScore,
+            nccScore,
+            edgeScore,
+            blockScore
+          };
+        }
+      }
     }
 
-    // 1. Normalized Cross-Correlation dari luminansi wajah
-    const ncc = cosineSimilarity(f1.normGray, f2.normGray); // -1..1
-    const nccScore = Math.max(0, Math.min(100, ncc * 100));
-
-    // 2. Cosine similarity kontur tepi Sobel (mata, alis, hidung, bibir, rahang)
-    const edgeCos = cosineSimilarity(f1.edges, f2.edges); // 0..1
-    const edgeScore = Math.max(0, Math.min(100, edgeCos * 100));
-
-    // 3. Korelasi proporsi spasial 4x4 blok wajah
-    const blockCos = cosineSimilarity(f1.blocks, f2.blocks);
-    const blockScore = Math.max(0, Math.min(100, blockCos * 100));
-
-    // 4. Kemiripan krominansi kulit wajah
-    const chromaDiff = Math.sqrt(
-      Math.pow(f1.meanCb - f2.meanCb, 2) + Math.pow(f1.meanCr - f2.meanCr, 2)
-    );
-    const chromaScore = Math.max(0, Math.min(100, 100 - chromaDiff * 2.5));
-
-    const finalScore = Number(
-      (0.35 * nccScore + 0.35 * edgeScore + 0.2 * blockScore + 0.1 * chromaScore).toFixed(1)
-    );
-
-    // Ambang batas ketat untuk mencegah wajah orang lain lolos
-    const isMatch = finalScore >= 72 && nccScore >= 64 && edgeScore >= 62;
+    const isMatch =
+      bestResult.score >= 68 &&
+      bestResult.nccScore >= 60 &&
+      bestResult.edgeScore >= 55;
 
     return {
       isMatch,
-      score: finalScore,
+      score: bestResult.score,
       details: {
-        nccScore: Math.round(nccScore),
-        edgeScore: Math.round(edgeScore),
-        blockScore: Math.round(blockScore)
+        nccScore: Math.round(bestResult.nccScore),
+        edgeScore: Math.round(bestResult.edgeScore),
+        blockScore: Math.round(bestResult.blockScore)
       }
     };
   } catch (err) {
