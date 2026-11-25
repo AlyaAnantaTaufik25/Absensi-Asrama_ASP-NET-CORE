@@ -73,62 +73,10 @@ export default function PresensiPage({ user, setActiveTab }) {
     localStorage.getItem(storageBiometricKey) || user?.fotoBiometrik || user?.foto || null;
 
   // Biometric verification state (Mencegah muka lain / wajah bukan pemilik akun)
-  const [biometricStatus, setBiometricStatus] = useState("idle"); // "idle" | "scanning" | "verifying" | "matched" | "mismatched" | "not_registered"
+  const [biometricStatus, setBiometricStatus] = useState("idle"); // "idle" | "verifying" | "matched" | "mismatched" | "not_registered"
   const [biometricScore, setBiometricScore] = useState(0);
   const [biometricError, setBiometricError] = useState("");
   const [simulatedPersonType, setSimulatedPersonType] = useState("owner"); // "owner" (wajah pemilik akun) | "other" (wajah orang lain / joki)
-
-  // 4 Sudut Pemindaian Biometrik Multi-Angle (Depan, Kiri, Kanan, Atas-Bawah)
-  const SCAN_ANGLES = useMemo(() => [
-    {
-      id: "front",
-      title: "Wajah Depan",
-      label: "Depan",
-      instruction: "Posisikan wajah lurus menghadap kamera",
-      detail: "Menyelaraskan fitur wajah sentral & jarak mata",
-      icon: "center"
-    },
-    {
-      id: "left",
-      title: "Toleh Kiri",
-      label: "Kiri",
-      instruction: "Tolehkan kepala perlahan ke arah KIRI",
-      detail: "Identifikasi kontur rahang kiri & profil telinga",
-      icon: "left"
-    },
-    {
-      id: "right",
-      title: "Toleh Kanan",
-      label: "Kanan",
-      instruction: "Tolehkan kepala perlahan ke arah KANAN",
-      detail: "Identifikasi kontur rahang kanan & profil wajah",
-      icon: "right"
-    },
-    {
-      id: "vertical",
-      title: "Atas & Bawah",
-      label: "Atas/Bawah",
-      instruction: "Tengadahkan dagu sedikit ke ATAS lalu ke BAWAH",
-      detail: "Identifikasi geometri dahi, hidung, dan dagu secara 3D",
-      icon: "vertical"
-    }
-  ], []);
-
-  // Multi-Angle Scanning State
-  const [isMultiScanning, setIsMultiScanning] = useState(false);
-  const [currentAngleIndex, setCurrentAngleIndex] = useState(0);
-  const [completedAngles, setCompletedAngles] = useState({
-    front: false,
-    left: false,
-    right: false,
-    vertical: false
-  });
-  const [capturedAngleFrames, setCapturedAngleFrames] = useState({
-    front: null,
-    left: null,
-    right: null,
-    vertical: null
-  });
 
   // Audio Chime Feedback (Web Audio API synth)
   const playBiometricAudio = useCallback((type = "step") => {
@@ -515,7 +463,11 @@ export default function PresensiPage({ user, setActiveTab }) {
     };
   }, [startCamera, stopCameraStream]);
 
-  const snapCurrentFrame = useCallback(() => {
+  const handleCapturePhoto = async (faceType = simulatedPersonType) => {
+    setShowFlash(true);
+    setTimeout(() => setShowFlash(false), 220);
+
+    let dataUrl = null;
     if (cameraActive && videoRef.current) {
       const video = videoRef.current;
       const canvas = canvasRef.current || document.createElement("canvas");
@@ -528,76 +480,21 @@ export default function PresensiPage({ user, setActiveTab }) {
         ctx.scale(-1, 1);
       }
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL("image/jpeg", 0.92);
+
+      dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+      setCapturedImage(dataUrl);
+      setCameraStatus("captured");
+    } else {
+      dataUrl = "simulated-captured";
+      setCapturedImage("simulated-captured");
+      setCameraStatus("captured");
     }
-    return "simulated-captured";
-  }, [cameraActive, facingMode]);
 
-  const multiScanTimerRef = useRef(null);
-
-  // Memulai Siklus Pemindaian Multi-Sudut (Depan, Kiri, Kanan, Atas-Bawah)
-  const startMultiAngleScan = useCallback(() => {
-    setIsMultiScanning(true);
-    setCurrentAngleIndex(0);
-    setCompletedAngles({ front: false, left: false, right: false, vertical: false });
-    setCapturedAngleFrames({ front: null, left: null, right: null, vertical: null });
-    setBiometricStatus("scanning");
-    setCapturedImage(null);
-    setBiometricError("");
-    playBiometricAudio("step");
-  }, [playBiometricAudio]);
-
-  // Otomatis berpindah sudut secara berurutan
-  useEffect(() => {
-    if (!isMultiScanning) return;
-
-    multiScanTimerRef.current = setTimeout(() => {
-      const currentAngle = SCAN_ANGLES[currentAngleIndex];
-      const frame = snapCurrentFrame();
-
-      setCompletedAngles((prev) => ({ ...prev, [currentAngle.id]: true }));
-      setCapturedAngleFrames((prev) => ({ ...prev, [currentAngle.id]: frame }));
-
-      if (currentAngleIndex < SCAN_ANGLES.length - 1) {
-        setCurrentAngleIndex((prev) => prev + 1);
-        playBiometricAudio("step");
-      } else {
-        // Semua 4 sudut (Depan, Kiri, Kanan, Atas/Bawah) selesai diidentifikasi!
-        setIsMultiScanning(false);
-        setShowFlash(true);
-        setTimeout(() => setShowFlash(false), 220);
-
-        const finalFace = frame || "simulated-captured";
-        setCapturedImage(finalFace);
-        setCameraStatus("captured");
-
-        // Jalankan verifikasi biometrik dengan wajah pemilik akun terdaftar
-        performBiometricVerification(finalFace, simulatedPersonType);
-      }
-    }, 1500);
-
-    return () => {
-      if (multiScanTimerRef.current) clearTimeout(multiScanTimerRef.current);
-    };
-  }, [
-    isMultiScanning,
-    currentAngleIndex,
-    SCAN_ANGLES,
-    snapCurrentFrame,
-    simulatedPersonType,
-    playBiometricAudio
-  ]);
-
-  const handleCapturePhoto = () => {
-    startMultiAngleScan();
+    // Identifikasi hasil foto terhadap profil biometrik terdaftar pemilik akun
+    await performBiometricVerification(dataUrl, faceType);
   };
 
   const handleRetakePhoto = () => {
-    if (multiScanTimerRef.current) clearTimeout(multiScanTimerRef.current);
-    setIsMultiScanning(false);
-    setCurrentAngleIndex(0);
-    setCompletedAngles({ front: false, left: false, right: false, vertical: false });
-    setCapturedAngleFrames({ front: null, left: null, right: null, vertical: null });
     setCapturedImage(null);
     setBiometricStatus("idle");
     setBiometricScore(0);
@@ -972,200 +869,19 @@ export default function PresensiPage({ user, setActiveTab }) {
               </div>
             )}
 
-            {/* Multi-Angle Scanning & Face Guide HUD */}
+            {/* Oval Face Guide (Tampilan Panduan Wajah Saat Presensi) */}
             {!capturedImage && (
-              <>
-                {/* Minimalist Oval Face Guide */}
-                <div
-                  style={{
-                    position: "absolute",
-                    width: "210px",
-                    height: "260px",
-                    border: isMultiScanning
-                      ? "3px solid #38bdf8"
-                      : "2px dashed rgba(255, 255, 255, 0.65)",
-                    borderRadius: "50%",
-                    pointerEvents: "none",
-                    boxShadow: isMultiScanning
-                      ? "0 0 25px rgba(56, 189, 248, 0.4), 0 0 0 9999px rgba(0, 0, 0, 0.35)"
-                      : "0 0 0 9999px rgba(0, 0, 0, 0.22)",
-                    transition: "all 0.3s ease"
-                  }}
-                />
-
-                {/* Laser Scanning Line Animation */}
-                {isMultiScanning && (
-                  <div
-                    style={{
-                      position: "absolute",
-                      width: "200px",
-                      height: "3px",
-                      backgroundColor: "#38bdf8",
-                      boxShadow: "0 0 16px 2px #38bdf8",
-                      borderRadius: "2px",
-                      pointerEvents: "none",
-                      animation: "pulse 1.5s infinite"
-                    }}
-                  />
-                )}
-
-                {/* 4 Direction Target Pins (Atas/Bawah, Kiri, Kanan, Depan) */}
-                <div
-                  style={{
-                    position: "absolute",
-                    width: "270px",
-                    height: "310px",
-                    pointerEvents: "none",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center"
-                  }}
-                >
-                  {/* Top Pin (Atas/Bawah) */}
-                  <div
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      backgroundColor: completedAngles.vertical
-                        ? "#10b981"
-                        : currentAngleIndex === 3 && isMultiScanning
-                        ? "#0284c7"
-                        : "rgba(15, 23, 42, 0.75)",
-                      color: "#ffffff",
-                      padding: "4px 10px",
-                      borderRadius: "14px",
-                      fontSize: "10.5px",
-                      fontWeight: "700",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "4px",
-                      boxShadow: currentAngleIndex === 3 && isMultiScanning ? "0 0 14px #38bdf8" : "none",
-                      border: currentAngleIndex === 3 && isMultiScanning ? "1.5px solid #38bdf8" : "1px solid rgba(255,255,255,0.2)"
-                    }}
-                  >
-                    <ArrowUp size={12} /> {completedAngles.vertical ? "Atas/Bawah ✓" : "Atas & Bawah"}
-                  </div>
-
-                  {/* Left Pin (Kiri) */}
-                  <div
-                    style={{
-                      position: "absolute",
-                      left: 0,
-                      backgroundColor: completedAngles.left
-                        ? "#10b981"
-                        : currentAngleIndex === 1 && isMultiScanning
-                        ? "#0284c7"
-                        : "rgba(15, 23, 42, 0.75)",
-                      color: "#ffffff",
-                      padding: "4px 10px",
-                      borderRadius: "14px",
-                      fontSize: "10.5px",
-                      fontWeight: "700",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "4px",
-                      boxShadow: currentAngleIndex === 1 && isMultiScanning ? "0 0 14px #38bdf8" : "none",
-                      border: currentAngleIndex === 1 && isMultiScanning ? "1.5px solid #38bdf8" : "1px solid rgba(255,255,255,0.2)"
-                    }}
-                  >
-                    <ArrowLeft size={12} /> {completedAngles.left ? "Kiri ✓" : "Toleh Kiri"}
-                  </div>
-
-                  {/* Right Pin (Kanan) */}
-                  <div
-                    style={{
-                      position: "absolute",
-                      right: 0,
-                      backgroundColor: completedAngles.right
-                        ? "#10b981"
-                        : currentAngleIndex === 2 && isMultiScanning
-                        ? "#0284c7"
-                        : "rgba(15, 23, 42, 0.75)",
-                      color: "#ffffff",
-                      padding: "4px 10px",
-                      borderRadius: "14px",
-                      fontSize: "10.5px",
-                      fontWeight: "700",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "4px",
-                      boxShadow: currentAngleIndex === 2 && isMultiScanning ? "0 0 14px #38bdf8" : "none",
-                      border: currentAngleIndex === 2 && isMultiScanning ? "1.5px solid #38bdf8" : "1px solid rgba(255,255,255,0.2)"
-                    }}
-                  >
-                    {completedAngles.right ? "Kanan ✓" : "Toleh Kanan"} <ArrowRight size={12} />
-                  </div>
-
-                  {/* Center Face Reticle */}
-                  <div
-                    style={{
-                      position: "absolute",
-                      bottom: "26px",
-                      backgroundColor: completedAngles.front
-                        ? "#10b981"
-                        : currentAngleIndex === 0 && isMultiScanning
-                        ? "#0284c7"
-                        : "rgba(15, 23, 42, 0.75)",
-                      color: "#ffffff",
-                      padding: "3px 9px",
-                      borderRadius: "12px",
-                      fontSize: "10px",
-                      fontWeight: "700",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "4px",
-                      border: currentAngleIndex === 0 && isMultiScanning ? "1.5px solid #38bdf8" : "1px solid rgba(255,255,255,0.2)"
-                    }}
-                  >
-                    <ScanFace size={11} /> {completedAngles.front ? "Depan ✓" : "Wajah Depan"}
-                  </div>
-                </div>
-
-                {/* Bottom Instruction Banner during scanning */}
-                {isMultiScanning && (
-                  <div
-                    style={{
-                      position: "absolute",
-                      bottom: "16px",
-                      left: "16px",
-                      right: "16px",
-                      backgroundColor: "rgba(15, 23, 42, 0.88)",
-                      backdropFilter: "blur(10px)",
-                      color: "#ffffff",
-                      borderRadius: "14px",
-                      padding: "10px 14px",
-                      border: "1px solid rgba(56, 189, 248, 0.35)",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "6px",
-                      boxShadow: "0 4px 20px rgba(0,0,0,0.5)"
-                    }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <span style={{ fontSize: "12px", fontWeight: "700", color: "#38bdf8", display: "flex", alignItems: "center", gap: "6px" }}>
-                        <Sparkles size={14} /> Tahap {currentAngleIndex + 1}/4: {SCAN_ANGLES[currentAngleIndex].title}
-                      </span>
-                      <span style={{ fontSize: "11px", fontWeight: "700", color: "#e2e8f0" }}>
-                        {((currentAngleIndex + 1) * 25)}%
-                      </span>
-                    </div>
-                    <div style={{ fontSize: "12px", color: "#f8fafc", fontWeight: "500" }}>
-                      {SCAN_ANGLES[currentAngleIndex].instruction}
-                    </div>
-                    {/* Progress Bar */}
-                    <div style={{ width: "100%", height: "4px", backgroundColor: "rgba(255,255,255,0.15)", borderRadius: "2px", overflow: "hidden" }}>
-                      <div
-                        style={{
-                          width: `${((currentAngleIndex + 1) * 25)}%`,
-                          height: "100%",
-                          backgroundColor: "#38bdf8",
-                          transition: "width 0.4s ease"
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </>
+              <div
+                style={{
+                  position: "absolute",
+                  width: "200px",
+                  height: "250px",
+                  border: "2px dashed rgba(255, 255, 255, 0.75)",
+                  borderRadius: "50%",
+                  pointerEvents: "none",
+                  boxShadow: "0 0 0 9999px rgba(0, 0, 0, 0.25)"
+                }}
+              />
             )}
 
             {/* Top Badge Overlay */}
@@ -1191,61 +907,22 @@ export default function PresensiPage({ user, setActiveTab }) {
                   width: "6px",
                   height: "6px",
                   borderRadius: "50%",
-                  backgroundColor: capturedImage ? "#10b981" : isMultiScanning ? "#38bdf8" : "#94a3b8"
+                  backgroundColor: capturedImage
+                    ? biometricStatus === "matched"
+                      ? "#10b981"
+                      : "#ef4444"
+                    : "#38bdf8"
                 }}
               />
               {capturedImage
-                ? "Snapshot 4 Sudut Tersimpan"
-                : isMultiScanning
-                ? "Memindai Biometrik Multi-Sudut..."
-                : "Live Viewfinder"}
+                ? biometricStatus === "matched"
+                  ? `Hasil Foto Terverifikasi Cocok (${biometricScore}%)`
+                  : `Hasil Foto Ditolak (${biometricScore}%)`
+                : "Live Viewfinder (Arahkan Wajah)"}
             </div>
           </div>
 
-          {/* 4 Sudut Verifikasi Status Pills */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(4, 1fr)",
-              gap: "6px",
-              padding: "4px 0"
-            }}
-          >
-            {SCAN_ANGLES.map((angle) => {
-              const isDone = completedAngles[angle.id];
-              return (
-                <div
-                  key={angle.id}
-                  style={{
-                    backgroundColor: isDone ? "#ecfdf5" : "#f8fafc",
-                    border: isDone ? "1px solid #a7f3d0" : "1px solid #e2e8f0",
-                    borderRadius: "10px",
-                    padding: "6px 8px",
-                    textAlign: "center",
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    gap: "2px"
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: "10.5px",
-                      fontWeight: "700",
-                      color: isDone ? "#059669" : "#64748b"
-                    }}
-                  >
-                    {isDone ? `✓ ${angle.label}` : angle.label}
-                  </span>
-                  <span style={{ fontSize: "9.5px", color: isDone ? "#047857" : "#94a3b8" }}>
-                    {isDone ? "Terverifikasi" : "Belum Pindai"}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Shutter / Multi-Angle Capture Controls (iOS Shutter Aesthetic) */}
+          {/* Shutter / Capture Controls (Foto Presensi Langsung Sekali Jepret) */}
           <div
             style={{
               display: "flex",
@@ -1256,73 +933,88 @@ export default function PresensiPage({ user, setActiveTab }) {
             }}
           >
             {capturedImage ? (
-              <button
-                type="button"
-                onClick={handleRetakePhoto}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  backgroundColor: "#f1f5f9",
-                  color: "#0f172a",
-                  border: "1px solid #e2e8f0",
-                  borderRadius: "30px",
-                  padding: "10px 22px",
-                  fontSize: "13px",
-                  fontWeight: "600",
-                  cursor: "pointer"
-                }}
-              >
-                <RefreshCw size={15} /> Pindai Ulang Seluruh Wajah
-              </button>
-            ) : isMultiScanning ? (
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "6px" }}>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px", width: "100%" }}>
                 <div
                   style={{
-                    display: "inline-flex",
+                    display: "flex",
                     alignItems: "center",
-                    gap: "8px",
-                    padding: "8px 18px",
-                    backgroundColor: "#e0f2fe",
-                    color: "#0369a1",
-                    borderRadius: "20px",
-                    fontSize: "12.5px",
-                    fontWeight: "600"
+                    justifyContent: "space-between",
+                    width: "100%",
+                    padding: "10px 14px",
+                    borderRadius: "12px",
+                    backgroundColor: biometricStatus === "matched" ? "#ecfdf5" : "#fef2f2",
+                    border: biometricStatus === "matched" ? "1px solid #a7f3d0" : "1px solid #fecaca"
                   }}
                 >
-                  <Sparkles size={16} /> Sedang Mengidentifikasi: {SCAN_ANGLES[currentAngleIndex].title}...
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                    {biometricStatus === "matched" ? (
+                      <CheckCircle2 size={16} color="#10b981" />
+                    ) : (
+                      <XCircle size={16} color="#ef4444" />
+                    )}
+                    <span style={{ fontSize: "12px", fontWeight: "700", color: biometricStatus === "matched" ? "#065f46" : "#b91c1c" }}>
+                      {biometricStatus === "matched"
+                        ? `Wajah Terverifikasi Cocok (${biometricScore}%)`
+                        : "Verifikasi Gagal: Wajah Tidak Cocok!"}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleRetakePhoto}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      backgroundColor: "#ffffff",
+                      color: "#0f172a",
+                      border: "1px solid #cbd5e1",
+                      borderRadius: "20px",
+                      padding: "5px 12px",
+                      fontSize: "11.5px",
+                      fontWeight: "600",
+                      cursor: "pointer"
+                    }}
+                  >
+                    <RefreshCw size={12} /> Foto Ulang
+                  </button>
                 </div>
-                <span style={{ fontSize: "11px", color: "#64748b" }}>
-                  Ikuti instruksi gerakan kepala di atas
-                </span>
               </div>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "8px", width: "100%" }}>
                 <button
                   type="button"
-                  onClick={handleCapturePhoto}
+                  onClick={() => handleCapturePhoto(simulatedPersonType)}
                   style={{
-                    width: "100%",
-                    maxWidth: "340px",
-                    height: "46px",
-                    borderRadius: "24px",
-                    border: "none",
-                    backgroundColor: "#007aff",
-                    color: "#ffffff",
+                    width: "66px",
+                    height: "66px",
+                    borderRadius: "50%",
+                    border: "4px solid #e2e8f0",
+                    backgroundColor: "#ffffff",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    gap: "10px",
                     cursor: "pointer",
-                    boxShadow: "0 4px 14px rgba(0,122,255,0.25)",
-                    fontSize: "13.5px",
-                    fontWeight: "600"
+                    boxShadow: "0 4px 14px rgba(0,0,0,0.12)",
+                    padding: 0
                   }}
                 >
-                  <ScanFace size={18} /> Mulai Pindai Biometrik 4 Sudut Wajah
+                  <div
+                    style={{
+                      width: "52px",
+                      height: "52px",
+                      borderRadius: "50%",
+                      backgroundColor: "#007aff",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      color: "#ffffff"
+                    }}
+                  >
+                    <Camera size={24} />
+                  </div>
                 </button>
-                <span style={{ fontSize: "11.5px", color: "#64748b", fontWeight: "500" }}>
-                  Mengidentifikasi wajah depan, kiri, kanan, serta atas & bawah
+                <span style={{ fontSize: "12px", color: "#64748b", fontWeight: "500" }}>
+                  Ketuk tombol untuk mengambil foto presensi
                 </span>
               </div>
             )}
@@ -1408,8 +1100,8 @@ export default function PresensiPage({ user, setActiveTab }) {
 
               <div style={{ fontSize: "10.5px", color: "#64748b", marginTop: "6px", lineHeight: "1.4" }}>
                 {simulatedPersonType === "owner"
-                  ? "Sistem memvalidasi kecocokan fitur wajah dengan profil biometrik terdaftar milik mahasiswa."
-                  : "Sistem mendeteksi ketidaksesuaian biometrik dan secara otomatis MENOLAK presensi (anti titip absen)."}
+                  ? "Hasil foto dicocokkan dengan data biometrik lengkap pemilik akun terdaftar."
+                  : "Jika hasil foto bukan pemilik akun, sistem otomatis MENOLAK presensi (tombol terkunci)."}
               </div>
             </div>
           </div>

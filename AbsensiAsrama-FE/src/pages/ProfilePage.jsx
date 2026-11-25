@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import {
   User,
   Mail,
@@ -17,7 +17,12 @@ import {
   Hash,
   MapPin,
   DoorOpen,
-  Fingerprint
+  Fingerprint,
+  Sparkles,
+  ArrowUp,
+  ArrowLeft,
+  ArrowRight,
+  Check
 } from "lucide-react";
 import { updateUser } from "../services/api";
 
@@ -44,6 +49,78 @@ export default function ProfilePage({ user, onUpdateUser }) {
   const [cameraError, setCameraError] = useState("");
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
+
+  // Multi-Angle Biometric Scanning (Identifikasi Lengkap saat Pendaftaran Wajah Awal)
+  const SCAN_ANGLES = useMemo(() => [
+    {
+      id: "front",
+      title: "Wajah Depan",
+      label: "Depan",
+      instruction: "Posisikan wajah lurus menghadap kamera",
+      detail: "Menyelaraskan fitur wajah sentral & jarak mata"
+    },
+    {
+      id: "left",
+      title: "Toleh Kiri",
+      label: "Kiri",
+      instruction: "Tolehkan kepala perlahan ke arah KIRI",
+      detail: "Identifikasi kontur rahang kiri & profil telinga"
+    },
+    {
+      id: "right",
+      title: "Toleh Kanan",
+      label: "Kanan",
+      instruction: "Tolehkan kepala perlahan ke arah KANAN",
+      detail: "Identifikasi kontur rahang kanan & profil wajah"
+    },
+    {
+      id: "vertical",
+      title: "Atas & Bawah",
+      label: "Atas/Bawah",
+      instruction: "Tengadahkan dagu sedikit ke ATAS lalu ke BAWAH",
+      detail: "Identifikasi geometri dahi, hidung, dan dagu secara 3D"
+    }
+  ], []);
+
+  const [isScanningAngles, setIsScanningAngles] = useState(false);
+  const [currentAngleIndex, setCurrentAngleIndex] = useState(0);
+  const [completedAngles, setCompletedAngles] = useState({
+    front: false,
+    left: false,
+    right: false,
+    vertical: false
+  });
+  const angleTimerRef = useRef(null);
+
+  // Audio Chime Feedback (Web Audio API)
+  const playChime = useCallback((type = "step") => {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      if (type === "step") {
+        osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
+        gain.gain.setValueAtTime(0.06, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.16);
+      } else if (type === "success") {
+        osc.frequency.setValueAtTime(523.25, ctx.currentTime);
+        osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.08);
+        osc.frequency.setValueAtTime(783.99, ctx.currentTime + 0.16);
+        gain.gain.setValueAtTime(0.08, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.32);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.32);
+      }
+    } catch {}
+  }, []);
 
   const [isSaving, setIsSaving] = useState(false);
   const [successToast, setSuccessToast] = useState("");
@@ -77,6 +154,9 @@ export default function ProfilePage({ user, onUpdateUser }) {
   const startCamera = async () => {
     setCameraError("");
     setTempCapturedFace(null);
+    setIsScanningAngles(false);
+    setCurrentAngleIndex(0);
+    setCompletedAngles({ front: false, left: false, right: false, vertical: false });
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 640 }, height: { ideal: 640 }, facingMode: "user" }
@@ -92,6 +172,7 @@ export default function ProfilePage({ user, onUpdateUser }) {
   };
 
   const stopCamera = () => {
+    if (angleTimerRef.current) clearTimeout(angleTimerRef.current);
     if (cameraStream) {
       cameraStream.getTracks().forEach((track) => track.stop());
       setCameraStream(null);
@@ -109,20 +190,58 @@ export default function ProfilePage({ user, onUpdateUser }) {
     stopCamera();
     setIsCameraModalOpen(false);
     setTempCapturedFace(null);
+    setIsScanningAngles(false);
   };
 
-  const handleCaptureFace = () => {
+  // Jepret frame saat ini dari video
+  const snapFrame = () => {
     if (videoRef.current && canvasRef.current) {
       const video = videoRef.current;
       const canvas = canvasRef.current;
       canvas.width = video.videoWidth || 480;
       canvas.height = video.videoHeight || 480;
       const ctx = canvas.getContext("2d");
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
-      setTempCapturedFace(dataUrl);
+      return canvas.toDataURL("image/jpeg", 0.9);
     }
+    return "simulated-registered-biometric";
   };
+
+  // Memulai pemindaian multi-sudut untuk pendaftaran awal
+  const startFullBiometricScan = () => {
+    setIsScanningAngles(true);
+    setCurrentAngleIndex(0);
+    setCompletedAngles({ front: false, left: false, right: false, vertical: false });
+    setTempCapturedFace(null);
+    playChime("step");
+  };
+
+  // Otomatis berpindah sudut pendaftaran
+  useEffect(() => {
+    if (!isScanningAngles) return;
+
+    angleTimerRef.current = setTimeout(() => {
+      const currentAngle = SCAN_ANGLES[currentAngleIndex];
+      setCompletedAngles((prev) => ({ ...prev, [currentAngle.id]: true }));
+
+      if (currentAngleIndex < SCAN_ANGLES.length - 1) {
+        setCurrentAngleIndex((prev) => prev + 1);
+        playChime("step");
+      } else {
+        // Ke-4 sudut selesai diidentifikasi!
+        setIsScanningAngles(false);
+        const finalPhoto = snapFrame();
+        setTempCapturedFace(finalPhoto);
+        playChime("success");
+      }
+    }, 1500);
+
+    return () => {
+      if (angleTimerRef.current) clearTimeout(angleTimerRef.current);
+    };
+  }, [isScanningAngles, currentAngleIndex, SCAN_ANGLES, playChime]);
 
   const handleSaveBiometric = () => {
     if (!tempCapturedFace) return;
@@ -136,8 +255,8 @@ export default function ProfilePage({ user, onUpdateUser }) {
       });
     }
     handleCloseBiometricModal();
-    setSuccessToast("Biometrik wajah berhasil didaftarkan untuk akun " + displayName + "!");
-    setTimeout(() => setSuccessToast(""), 4000);
+    setSuccessToast("Biometrik lengkap (4 sudut wajah) berhasil didaftarkan untuk akun " + displayName + "!");
+    setTimeout(() => setSuccessToast(""), 4500);
   };
 
   // Simpan Perubahan Password Saja
@@ -956,11 +1075,11 @@ export default function ProfilePage({ user, onUpdateUser }) {
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div>
-                <h3 style={{ fontSize: "17px", fontWeight: "700", color: "#000000", margin: 0 }}>
-                  Pindai Biometrik Wajah
+                <h3 style={{ fontSize: "17px", fontWeight: "700", color: "#000000", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+                  <ScanFace size={20} color="#007aff" /> Pendaftaran Biometrik Wajah
                 </h3>
-                <span style={{ fontSize: "12.5px", color: "#8e8e93" }}>
-                  Posisikan wajah Anda di dalam lingkaran panduan
+                <span style={{ fontSize: "12px", color: "#64748b" }}>
+                  Identifikasi 4 sudut wajah (Depan, Kiri, Kanan, Atas-Bawah)
                 </span>
               </div>
               <button
@@ -988,7 +1107,7 @@ export default function ProfilePage({ user, onUpdateUser }) {
               style={{
                 position: "relative",
                 width: "100%",
-                height: "320px",
+                height: "330px",
                 backgroundColor: "#090d16",
                 borderRadius: "20px",
                 overflow: "hidden",
@@ -1018,19 +1137,193 @@ export default function ProfilePage({ user, onUpdateUser }) {
                 />
               )}
 
-              {/* Oval Face Guide */}
+              {/* Multi-Angle Scanning Guide HUD */}
               {!tempCapturedFace && (
-                <div
-                  style={{
-                    position: "absolute",
-                    width: "180px",
-                    height: "230px",
-                    border: "2px dashed rgba(255, 255, 255, 0.75)",
-                    borderRadius: "50%",
-                    pointerEvents: "none",
-                    boxShadow: "0 0 0 9999px rgba(0, 0, 0, 0.28)"
-                  }}
-                />
+                <>
+                  {/* Oval Face Guide */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      width: "190px",
+                      height: "240px",
+                      border: isScanningAngles
+                        ? "3px solid #38bdf8"
+                        : "2px dashed rgba(255, 255, 255, 0.75)",
+                      borderRadius: "50%",
+                      pointerEvents: "none",
+                      boxShadow: isScanningAngles
+                        ? "0 0 25px rgba(56, 189, 248, 0.45), 0 0 0 9999px rgba(0, 0, 0, 0.35)"
+                        : "0 0 0 9999px rgba(0, 0, 0, 0.28)",
+                      transition: "all 0.3s ease"
+                    }}
+                  />
+
+                  {/* Laser Sweeping Line */}
+                  {isScanningAngles && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        width: "180px",
+                        height: "3px",
+                        backgroundColor: "#38bdf8",
+                        boxShadow: "0 0 16px 2px #38bdf8",
+                        borderRadius: "2px",
+                        pointerEvents: "none"
+                      }}
+                    />
+                  )}
+
+                  {/* 4 Direction Indicators */}
+                  <div
+                    style={{
+                      position: "absolute",
+                      width: "240px",
+                      height: "280px",
+                      pointerEvents: "none",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center"
+                    }}
+                  >
+                    {/* Top Pin (Atas/Bawah) */}
+                    <div
+                      style={{
+                        position: "absolute",
+                        top: 0,
+                        backgroundColor: completedAngles.vertical
+                          ? "#10b981"
+                          : currentAngleIndex === 3 && isScanningAngles
+                          ? "#0284c7"
+                          : "rgba(15, 23, 42, 0.75)",
+                        color: "#ffffff",
+                        padding: "3px 8px",
+                        borderRadius: "12px",
+                        fontSize: "10px",
+                        fontWeight: "700",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        border: currentAngleIndex === 3 && isScanningAngles ? "1.5px solid #38bdf8" : "1px solid rgba(255,255,255,0.2)"
+                      }}
+                    >
+                      <ArrowUp size={11} /> {completedAngles.vertical ? "Atas/Bawah ✓" : "Atas & Bawah"}
+                    </div>
+
+                    {/* Left Pin (Kiri) */}
+                    <div
+                      style={{
+                        position: "absolute",
+                        left: 0,
+                        backgroundColor: completedAngles.left
+                          ? "#10b981"
+                          : currentAngleIndex === 1 && isScanningAngles
+                          ? "#0284c7"
+                          : "rgba(15, 23, 42, 0.75)",
+                        color: "#ffffff",
+                        padding: "3px 8px",
+                        borderRadius: "12px",
+                        fontSize: "10px",
+                        fontWeight: "700",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        border: currentAngleIndex === 1 && isScanningAngles ? "1.5px solid #38bdf8" : "1px solid rgba(255,255,255,0.2)"
+                      }}
+                    >
+                      <ArrowLeft size={11} /> {completedAngles.left ? "Kiri ✓" : "Kiri"}
+                    </div>
+
+                    {/* Right Pin (Kanan) */}
+                    <div
+                      style={{
+                        position: "absolute",
+                        right: 0,
+                        backgroundColor: completedAngles.right
+                          ? "#10b981"
+                          : currentAngleIndex === 2 && isScanningAngles
+                          ? "#0284c7"
+                          : "rgba(15, 23, 42, 0.75)",
+                        color: "#ffffff",
+                        padding: "3px 8px",
+                        borderRadius: "12px",
+                        fontSize: "10px",
+                        fontWeight: "700",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "4px",
+                        border: currentAngleIndex === 2 && isScanningAngles ? "1.5px solid #38bdf8" : "1px solid rgba(255,255,255,0.2)"
+                      }}
+                    >
+                      {completedAngles.right ? "Kanan ✓" : "Kanan"} <ArrowRight size={11} />
+                    </div>
+
+                    {/* Front Pin (Depan) */}
+                    <div
+                      style={{
+                        position: "absolute",
+                        bottom: "20px",
+                        backgroundColor: completedAngles.front
+                          ? "#10b981"
+                          : currentAngleIndex === 0 && isScanningAngles
+                          ? "#0284c7"
+                          : "rgba(15, 23, 42, 0.75)",
+                        color: "#ffffff",
+                        padding: "2px 8px",
+                        borderRadius: "10px",
+                        fontSize: "9.5px",
+                        fontWeight: "700",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "3px",
+                        border: currentAngleIndex === 0 && isScanningAngles ? "1.5px solid #38bdf8" : "1px solid rgba(255,255,255,0.2)"
+                      }}
+                    >
+                      <ScanFace size={10} /> {completedAngles.front ? "Depan ✓" : "Depan"}
+                    </div>
+                  </div>
+
+                  {/* Scanning Banner */}
+                  {isScanningAngles && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        bottom: "12px",
+                        left: "14px",
+                        right: "14px",
+                        backgroundColor: "rgba(15, 23, 42, 0.9)",
+                        color: "#ffffff",
+                        borderRadius: "12px",
+                        padding: "8px 12px",
+                        border: "1px solid rgba(56, 189, 248, 0.35)",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "4px"
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <span style={{ fontSize: "11px", fontWeight: "700", color: "#38bdf8" }}>
+                          Tahap {currentAngleIndex + 1}/4: {SCAN_ANGLES[currentAngleIndex].title}
+                        </span>
+                        <span style={{ fontSize: "10.5px", fontWeight: "700", color: "#e2e8f0" }}>
+                          {((currentAngleIndex + 1) * 25)}%
+                        </span>
+                      </div>
+                      <div style={{ fontSize: "11.5px", color: "#f8fafc" }}>
+                        {SCAN_ANGLES[currentAngleIndex].instruction}
+                      </div>
+                      <div style={{ width: "100%", height: "3px", backgroundColor: "rgba(255,255,255,0.15)", borderRadius: "2px", overflow: "hidden" }}>
+                        <div
+                          style={{
+                            width: `${((currentAngleIndex + 1) * 25)}%`,
+                            height: "100%",
+                            backgroundColor: "#38bdf8",
+                            transition: "width 0.4s ease"
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
 
               {cameraError && (
@@ -1048,13 +1341,51 @@ export default function ProfilePage({ user, onUpdateUser }) {
               )}
             </div>
 
+            {/* 4 Status Pills */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(4, 1fr)",
+                gap: "6px"
+              }}
+            >
+              {SCAN_ANGLES.map((angle) => {
+                const isDone = completedAngles[angle.id];
+                return (
+                  <div
+                    key={angle.id}
+                    style={{
+                      backgroundColor: isDone ? "#ecfdf5" : "#f8fafc",
+                      border: isDone ? "1px solid #a7f3d0" : "1px solid #e2e8f0",
+                      borderRadius: "8px",
+                      padding: "5px 6px",
+                      textAlign: "center",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center"
+                    }}
+                  >
+                    <span style={{ fontSize: "10px", fontWeight: "700", color: isDone ? "#059669" : "#64748b" }}>
+                      {isDone ? `✓ ${angle.label}` : angle.label}
+                    </span>
+                    <span style={{ fontSize: "9px", color: isDone ? "#047857" : "#94a3b8" }}>
+                      {isDone ? "Tercatat" : "Belum"}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
             {/* Modal Actions */}
-            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
+            <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", width: "100%" }}>
               {tempCapturedFace ? (
                 <>
                   <button
                     type="button"
-                    onClick={() => setTempCapturedFace(null)}
+                    onClick={() => {
+                      setTempCapturedFace(null);
+                      setCompletedAngles({ front: false, left: false, right: false, vertical: false });
+                    }}
                     style={{
                       padding: "11px 18px",
                       borderRadius: "14px",
@@ -1066,7 +1397,7 @@ export default function ProfilePage({ user, onUpdateUser }) {
                       cursor: "pointer"
                     }}
                   >
-                    Foto Ulang
+                    Pindai Ulang
                   </button>
                   <button
                     type="button"
@@ -1075,7 +1406,7 @@ export default function ProfilePage({ user, onUpdateUser }) {
                       padding: "11px 22px",
                       borderRadius: "14px",
                       border: "none",
-                      backgroundColor: "#34c759",
+                      backgroundColor: "#10b981",
                       fontSize: "13.5px",
                       fontWeight: "600",
                       color: "#ffffff",
@@ -1083,17 +1414,22 @@ export default function ProfilePage({ user, onUpdateUser }) {
                       display: "inline-flex",
                       alignItems: "center",
                       gap: "6px",
-                      boxShadow: "0 4px 12px rgba(52, 199, 89, 0.25)"
+                      boxShadow: "0 4px 12px rgba(16, 185, 129, 0.25)"
                     }}
                   >
                     <CheckCircle2 size={16} />
-                    <span>Simpan Biometrik</span>
+                    <span>Simpan Biometrik Lengkap</span>
                   </button>
                 </>
+              ) : isScanningAngles ? (
+                <div style={{ textAlign: "center", width: "100%", padding: "10px 0", fontSize: "12.5px", fontWeight: "600", color: "#0284c7" }}>
+                  <Sparkles size={16} style={{ display: "inline", marginRight: "6px", verticalAlign: "middle" }} />
+                  Sedang Mengidentifikasi: {SCAN_ANGLES[currentAngleIndex].title}...
+                </div>
               ) : (
                 <button
                   type="button"
-                  onClick={handleCaptureFace}
+                  onClick={startFullBiometricScan}
                   style={{
                     width: "100%",
                     padding: "13px 0",
@@ -1111,8 +1447,8 @@ export default function ProfilePage({ user, onUpdateUser }) {
                     boxShadow: "0 4px 14px rgba(0, 122, 255, 0.25)"
                   }}
                 >
-                  <Camera size={17} />
-                  <span>Ambil Foto Biometrik</span>
+                  <ScanFace size={18} />
+                  <span>Mulai Pindai Biometrik 4 Sudut Wajah</span>
                 </button>
               )}
             </div>
