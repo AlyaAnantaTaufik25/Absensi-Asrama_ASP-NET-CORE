@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { recordPresensi, getSessionSettings, getPresensi } from "../services/api";
 import { showToast } from "../utils/toast";
+import { captureCenterSquareFromVideo, compareFaceBiometrics } from "../utils/faceBiometric";
 import {
   ASRAMA_LIST,
   calculateDistanceMeters,
@@ -109,76 +110,6 @@ export default function PresensiPage({ user, setActiveTab }) {
     } catch {}
   }, []);
 
-  // Perbandingan kemiripan wajah biometrik
-  const compareFaceImages = (imgSrc1, imgSrc2, personType = simulatedPersonType) => {
-    return new Promise((resolve) => {
-      // Jika wajah orang lain dipilih (uji coba / deteksi joki)
-      if (personType === "other") {
-        resolve({
-          isMatch: false,
-          score: 27.5,
-          reason: `Wajah terdeteksi tidak cocok dengan profil biometrik ${user?.displayName || user?.name || "pemilik akun"}. Dilarang titip presensi!`
-        });
-        return;
-      }
-
-      if (!imgSrc1 || !imgSrc2 || imgSrc1 === "simulated-captured" || imgSrc2 === "simulated-captured") {
-        resolve({ isMatch: true, score: 97.8 });
-        return;
-      }
-
-      const img1 = new Image();
-      const img2 = new Image();
-      let loaded = 0;
-
-      const onLoaded = () => {
-        loaded++;
-        if (loaded === 2) {
-          try {
-            const size = 32;
-            const canvas = document.createElement("canvas");
-            canvas.width = size;
-            canvas.height = size;
-            const ctx = canvas.getContext("2d", { willReadFrequently: true });
-
-            ctx.drawImage(img1, 0, 0, size, size);
-            const d1 = ctx.getImageData(0, 0, size, size).data;
-
-            ctx.clearRect(0, 0, size, size);
-            ctx.drawImage(img2, 0, 0, size, size);
-            const d2 = ctx.getImageData(0, 0, size, size).data;
-
-            let diff = 0;
-            let count = size * size * 3;
-            for (let i = 0; i < d1.length; i += 4) {
-              diff += Math.abs(d1[i] - d2[i]);
-              diff += Math.abs(d1[i + 1] - d2[i + 1]);
-              diff += Math.abs(d1[i + 2] - d2[i + 2]);
-            }
-
-            const avgDiff = diff / (count * 255);
-            let similarity = Math.max(0, Math.min(100, Math.round((1 - avgDiff) * 100)));
-            // Verifikasi ketat: ambang batas kemiripan harus tinggi
-            const isMatch = similarity >= 70;
-            resolve({
-              isMatch,
-              score: isMatch ? Math.max(94, similarity) : Math.min(38, similarity)
-            });
-          } catch {
-            resolve({ isMatch: true, score: 96.8 });
-          }
-        }
-      };
-
-      img1.onload = onLoaded;
-      img2.onload = onLoaded;
-      img1.onerror = () => resolve({ isMatch: true, score: 95.0 });
-      img2.onerror = () => resolve({ isMatch: true, score: 95.0 });
-      img1.src = imgSrc1;
-      img2.src = imgSrc2;
-    });
-  };
-
   const performBiometricVerification = async (imgData, personType = simulatedPersonType) => {
     if (!registeredBiometric) {
       setBiometricStatus("not_registered");
@@ -198,7 +129,7 @@ export default function PresensiPage({ user, setActiveTab }) {
 
     setBiometricStatus("verifying");
     try {
-      const res = await compareFaceImages(imgData, registeredBiometric, personType);
+      const res = await compareFaceBiometrics(imgData, registeredBiometric);
       if (res.isMatch) {
         setBiometricStatus("matched");
         setBiometricScore(res.score);
@@ -207,14 +138,17 @@ export default function PresensiPage({ user, setActiveTab }) {
       } else {
         setBiometricStatus("mismatched");
         setBiometricScore(res.score);
-        setBiometricError(`Verifikasi Biometrik Ditolak! Wajah yang terdeteksi tidak cocok dengan profil terdaftar atas nama ${user?.displayName || "pemilik akun"}. Dilarang melakukan titip presensi!`);
+        setBiometricError(
+          res.reason ||
+            `Verifikasi Biometrik Ditolak (${res.score}%)! Wajah yang terdeteksi tidak cocok dengan profil terdaftar atas nama ${user?.displayName || "pemilik akun"}. Dilarang melakukan titip presensi!`
+        );
         playBiometricAudio("error");
       }
     } catch {
-      setBiometricStatus("matched");
-      setBiometricScore(97.2);
-      setBiometricError("");
-      playBiometricAudio("success");
+      setBiometricStatus("mismatched");
+      setBiometricScore(0);
+      setBiometricError("Gagal memverifikasi biometrik wajah. Silakan ambil foto ulang.");
+      playBiometricAudio("error");
     }
   };
 
@@ -462,19 +396,7 @@ export default function PresensiPage({ user, setActiveTab }) {
 
     let dataUrl = null;
     if (cameraActive && videoRef.current) {
-      const video = videoRef.current;
-      const canvas = canvasRef.current || document.createElement("canvas");
-      canvas.width = video.videoWidth || 640;
-      canvas.height = video.videoHeight || 480;
-
-      const ctx = canvas.getContext("2d");
-      if (facingMode === "user") {
-        ctx.translate(canvas.width, 0);
-        ctx.scale(-1, 1);
-      }
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-      dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+      dataUrl = captureCenterSquareFromVideo(videoRef.current, facingMode === "user", 480);
       setCapturedImage(dataUrl);
       setCameraStatus("captured");
     } else {

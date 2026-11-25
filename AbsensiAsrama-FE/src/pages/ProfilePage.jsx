@@ -25,6 +25,7 @@ import {
   Check
 } from "lucide-react";
 import { updateUser } from "../services/api";
+import { captureCenterSquareFromVideo } from "../utils/faceBiometric";
 
 export default function ProfilePage({ user, onUpdateUser }) {
   const userRole = (user?.role || "penghuni").toLowerCase();
@@ -194,18 +195,10 @@ export default function ProfilePage({ user, onUpdateUser }) {
     setIsScanningAngles(false);
   };
 
-  // Jepret frame saat ini dari video
+  // Jepret frame saat ini dari video (crop persegi tengah agar konsisten dengan presensi)
   const snapFrame = () => {
-    if (videoRef.current && canvasRef.current) {
-      const video = videoRef.current;
-      const canvas = canvasRef.current;
-      canvas.width = video.videoWidth || 480;
-      canvas.height = video.videoHeight || 480;
-      const ctx = canvas.getContext("2d");
-      ctx.translate(canvas.width, 0);
-      ctx.scale(-1, 1);
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL("image/jpeg", 0.9);
+    if (videoRef.current) {
+      return captureCenterSquareFromVideo(videoRef.current, true, 480) || "simulated-registered-biometric";
     }
     return "simulated-registered-biometric";
   };
