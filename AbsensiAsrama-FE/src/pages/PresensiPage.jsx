@@ -15,13 +15,6 @@ import {
   ChevronUp,
   Sliders,
   UserCheck,
-  ScanFace,
-  ArrowUp,
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  Eye,
-  Sparkles,
   UserX
 } from "lucide-react";
 import { recordPresensi, getSessionSettings, getPresensi } from "../services/api";

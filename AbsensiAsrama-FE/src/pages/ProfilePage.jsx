@@ -91,6 +91,7 @@ export default function ProfilePage({ user, onUpdateUser }) {
     vertical: false
   });
   const angleTimerRef = useRef(null);
+  const frontFacePhotoRef = useRef(null);
 
   // Audio Chime Feedback (Web Audio API)
   const playChime = useCallback((type = "step") => {
@@ -119,7 +120,7 @@ export default function ProfilePage({ user, onUpdateUser }) {
         osc.start();
         osc.stop(ctx.currentTime + 0.32);
       }
-    } catch {}
+    } catch { }
   }, []);
 
   const [isSaving, setIsSaving] = useState(false);
@@ -130,8 +131,8 @@ export default function ProfilePage({ user, onUpdateUser }) {
     userRole === "admin"
       ? "Administrator"
       : userRole === "fasil"
-      ? "Fasilitator Asrama"
-      : "Penghuni / Mahasiswa";
+        ? "Fasilitator Asrama"
+        : "Penghuni / Mahasiswa";
 
   const displayName = user?.displayName || user?.name || "Alya Ananta";
   const userEmail = user?.email || (userNim ? `${userNim.toLowerCase()}@mahasiswa.ac.id` : "user@mynava.ac.id");
@@ -211,6 +212,7 @@ export default function ProfilePage({ user, onUpdateUser }) {
 
   // Memulai pemindaian multi-sudut untuk pendaftaran awal
   const startFullBiometricScan = () => {
+    frontFacePhotoRef.current = null;
     setIsScanningAngles(true);
     setCurrentAngleIndex(0);
     setCompletedAngles({ front: false, left: false, right: false, vertical: false });
@@ -224,16 +226,22 @@ export default function ProfilePage({ user, onUpdateUser }) {
 
     angleTimerRef.current = setTimeout(() => {
       const currentAngle = SCAN_ANGLES[currentAngleIndex];
+
+      // Simpan foto profil hanya dari POV depan (tahap pertama)
+      if (currentAngle.id === "front") {
+        frontFacePhotoRef.current = snapFrame();
+      }
+
       setCompletedAngles((prev) => ({ ...prev, [currentAngle.id]: true }));
 
       if (currentAngleIndex < SCAN_ANGLES.length - 1) {
         setCurrentAngleIndex((prev) => prev + 1);
         playChime("step");
       } else {
-        // Ke-4 sudut selesai diidentifikasi!
+        // Ke-4 sudut selesai diidentifikasi; foto yang disimpan adalah wajah POV depan
         setIsScanningAngles(false);
-        const finalPhoto = snapFrame();
-        setTempCapturedFace(finalPhoto);
+        const frontPhoto = frontFacePhotoRef.current || snapFrame();
+        setTempCapturedFace(frontPhoto);
         playChime("success");
       }
     }, 1500);
@@ -1117,11 +1125,31 @@ export default function ProfilePage({ user, onUpdateUser }) {
               }}
             >
               {tempCapturedFace ? (
-                <img
-                  src={tempCapturedFace}
-                  alt="Hasil Pindai Wajah"
-                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                />
+                <>
+                  <img
+                    src={tempCapturedFace}
+                    alt="Hasil Pindai Wajah (POV Depan)"
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                  <div
+                    style={{
+                      position: "absolute",
+                      bottom: "12px",
+                      left: "50%",
+                      transform: "translateX(-50%)",
+                      backgroundColor: "rgba(16, 185, 129, 0.92)",
+                      color: "#ffffff",
+                      padding: "5px 12px",
+                      borderRadius: "20px",
+                      fontSize: "11px",
+                      fontWeight: "700",
+                      whiteSpace: "nowrap",
+                      boxShadow: "0 2px 10px rgba(0,0,0,0.25)"
+                    }}
+                  >
+                    ✓ Foto Wajah POV Depan Tersimpan
+                  </div>
+                </>
               ) : (
                 <video
                   ref={videoRef}
@@ -1193,8 +1221,8 @@ export default function ProfilePage({ user, onUpdateUser }) {
                         backgroundColor: completedAngles.vertical
                           ? "#10b981"
                           : currentAngleIndex === 3 && isScanningAngles
-                          ? "#0284c7"
-                          : "rgba(15, 23, 42, 0.75)",
+                            ? "#0284c7"
+                            : "rgba(15, 23, 42, 0.75)",
                         color: "#ffffff",
                         padding: "3px 8px",
                         borderRadius: "12px",
@@ -1217,8 +1245,8 @@ export default function ProfilePage({ user, onUpdateUser }) {
                         backgroundColor: completedAngles.left
                           ? "#10b981"
                           : currentAngleIndex === 1 && isScanningAngles
-                          ? "#0284c7"
-                          : "rgba(15, 23, 42, 0.75)",
+                            ? "#0284c7"
+                            : "rgba(15, 23, 42, 0.75)",
                         color: "#ffffff",
                         padding: "3px 8px",
                         borderRadius: "12px",
@@ -1241,8 +1269,8 @@ export default function ProfilePage({ user, onUpdateUser }) {
                         backgroundColor: completedAngles.right
                           ? "#10b981"
                           : currentAngleIndex === 2 && isScanningAngles
-                          ? "#0284c7"
-                          : "rgba(15, 23, 42, 0.75)",
+                            ? "#0284c7"
+                            : "rgba(15, 23, 42, 0.75)",
                         color: "#ffffff",
                         padding: "3px 8px",
                         borderRadius: "12px",
@@ -1265,8 +1293,8 @@ export default function ProfilePage({ user, onUpdateUser }) {
                         backgroundColor: completedAngles.front
                           ? "#10b981"
                           : currentAngleIndex === 0 && isScanningAngles
-                          ? "#0284c7"
-                          : "rgba(15, 23, 42, 0.75)",
+                            ? "#0284c7"
+                            : "rgba(15, 23, 42, 0.75)",
                         color: "#ffffff",
                         padding: "2px 8px",
                         borderRadius: "10px",
