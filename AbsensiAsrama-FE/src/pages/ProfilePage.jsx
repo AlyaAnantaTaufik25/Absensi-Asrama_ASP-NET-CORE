@@ -91,7 +91,10 @@ export default function ProfilePage({ user, onUpdateUser }) {
     right: false,
     vertical: false
   });
+  const [registrationStep, setRegistrationStep] = useState("capture_front"); // "capture_front" | "preview_front" | "scan_angles" | "done"
+  const [countdown, setCountdown] = useState(null);
   const angleTimerRef = useRef(null);
+  const countdownTimerRef = useRef(null);
   const frontFacePhotoRef = useRef(null);
 
   // Audio Chime Feedback (Web Audio API)
@@ -175,6 +178,11 @@ export default function ProfilePage({ user, onUpdateUser }) {
 
   const stopCamera = () => {
     if (angleTimerRef.current) clearTimeout(angleTimerRef.current);
+    if (countdownTimerRef.current) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    setCountdown(null);
     if (cameraStream) {
       cameraStream.getTracks().forEach((track) => track.stop());
       setCameraStream(null);
@@ -183,6 +191,9 @@ export default function ProfilePage({ user, onUpdateUser }) {
 
   const handleOpenBiometricModal = () => {
     setIsCameraModalOpen(true);
+    setRegistrationStep("capture_front");
+    setCountdown(null);
+    setCompletedAngles({ front: false, left: false, right: false, vertical: false });
     setTimeout(() => {
       startCamera();
     }, 200);
@@ -193,6 +204,8 @@ export default function ProfilePage({ user, onUpdateUser }) {
     setIsCameraModalOpen(false);
     setTempCapturedFace(null);
     setIsScanningAngles(false);
+    setRegistrationStep("capture_front");
+    setCountdown(null);
   };
 
   // Jepret frame saat ini dari video (crop persegi tengah agar konsisten dengan presensi)
@@ -203,20 +216,64 @@ export default function ProfilePage({ user, onUpdateUser }) {
     return "simulated-registered-biometric";
   };
 
-  // Memulai pemindaian multi-sudut untuk pendaftaran awal:
-  // Saat tombol ditekan (posisi wajah lurus ke depan), foto POV depan langsung dikunci,
-  // lalu dilanjutkan pemindaian sudut kiri, kanan, dan atas/bawah.
-  const startFullBiometricScan = () => {
-    const frontPhoto = snapFrame();
-    frontFacePhotoRef.current = frontPhoto;
+  // Langkah 1: Eksekusi ambil foto wajah depan
+  const executeCaptureFrontFace = () => {
+    const photo = snapFrame();
+    frontFacePhotoRef.current = photo;
+    setTempCapturedFace(photo);
+    setCompletedAngles((prev) => ({ ...prev, front: true }));
+    setRegistrationStep("preview_front");
+    playChime("step");
+  };
+
+  // Langkah 1a: Hitung mundur 3 detik agar pengguna punya waktu bersiap dan wajah benar-benar lurus
+  const handleStartCountdown = () => {
+    if (countdown !== null) return;
+    let count = 3;
+    setCountdown(count);
+    playChime("step");
+
+    if (countdownTimerRef.current) clearInterval(countdownTimerRef.current);
+    countdownTimerRef.current = setInterval(() => {
+      count -= 1;
+      if (count > 0) {
+        setCountdown(count);
+        playChime("step");
+      } else {
+        clearInterval(countdownTimerRef.current);
+        countdownTimerRef.current = null;
+        setCountdown(null);
+        executeCaptureFrontFace();
+      }
+    }, 1000);
+  };
+
+  // Langkah 1b: Foto ulang jika posisi belum pas/lurus
+  const handleRetakeFrontFace = () => {
+    if (countdownTimerRef.current) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    setCountdown(null);
+    frontFacePhotoRef.current = null;
     setTempCapturedFace(null);
-    setCompletedAngles({ front: true, left: false, right: false, vertical: false });
-    setCurrentAngleIndex(1); // Langsung lanjut ke tahap 2 (Toleh Kiri)
+    setCompletedAngles({ front: false, left: false, right: false, vertical: false });
+    setRegistrationStep("capture_front");
+    setTimeout(() => {
+      startCamera();
+    }, 100);
+  };
+
+  // Langkah 2: Pengguna mengonfirmasi foto depan sudah lurus -> lanjut pemindaian sudut gerakan
+  const handleProceedToAngleScan = () => {
+    setTempCapturedFace(null); // Tampilkan live video lagi untuk pemindaian sudut
+    setRegistrationStep("scan_angles");
+    setCurrentAngleIndex(1); // Mulai dari Kiri
     setIsScanningAngles(true);
     playChime("step");
   };
 
-  // Otomatis berpindah sudut pendaftaran (Kiri -> Kanan -> Atas/Bawah)
+  // Otomatis memandu gerakan sudut pendaftaran (Kiri -> Kanan -> Atas/Bawah)
   useEffect(() => {
     if (!isScanningAngles) return;
 
@@ -228,13 +285,13 @@ export default function ProfilePage({ user, onUpdateUser }) {
         setCurrentAngleIndex((prev) => prev + 1);
         playChime("step");
       } else {
-        // Ke-4 sudut selesai diidentifikasi; foto yang disimpan adalah wajah POV depan yang dikunci di awal
+        // Semua sudut selesai diverifikasi! Kembalikan foto depan yang tadi sudah disetujui pengguna
         setIsScanningAngles(false);
-        const frontPhoto = frontFacePhotoRef.current || snapFrame();
-        setTempCapturedFace(frontPhoto);
+        setTempCapturedFace(frontFacePhotoRef.current);
+        setRegistrationStep("done");
         playChime("success");
       }
-    }, 2000);
+    }, 1800);
 
     return () => {
       if (angleTimerRef.current) clearTimeout(angleTimerRef.current);
@@ -1073,11 +1130,18 @@ export default function ProfilePage({ user, onUpdateUser }) {
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div>
-                <h3 style={{ fontSize: "17px", fontWeight: "700", color: "#000000", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
-                  <ScanFace size={20} color="#007aff" /> Pendaftaran Biometrik Wajah
+                <h3 style={{ fontSize: "16.5px", fontWeight: "700", color: "#000000", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+                  <ScanFace size={20} color="#007aff" />
+                  {registrationStep === "capture_front" && "Langkah 1/2: Foto Tampak Depan"}
+                  {registrationStep === "preview_front" && "Periksa Kelurusan Foto Depan"}
+                  {registrationStep === "scan_angles" && "Langkah 2/2: Pemindaian Gerakan Kepala"}
+                  {registrationStep === "done" && "Biometrik Selesai Diverifikasi"}
                 </h3>
                 <span style={{ fontSize: "12px", color: "#64748b" }}>
-                  Identifikasi 4 sudut wajah (Depan, Kiri, Kanan, Atas-Bawah)
+                  {registrationStep === "capture_front" && "Luruskan wajah di oval panduan, tatap lurus kamera"}
+                  {registrationStep === "preview_front" && "Pastikan wajah tegak lurus, tidak miring atau menoleh"}
+                  {registrationStep === "scan_angles" && "Ikuti gerakan: Toleh Kiri, Kanan, lalu Atas/Bawah"}
+                  {registrationStep === "done" && "Foto tampak depan lurus ini yang akan tersimpan di profil Anda"}
                 </span>
               </div>
               <button
@@ -1114,49 +1178,145 @@ export default function ProfilePage({ user, onUpdateUser }) {
                 justifyContent: "center"
               }}
             >
-              {tempCapturedFace ? (
+              {(registrationStep === "preview_front" || registrationStep === "done") && tempCapturedFace ? (
                 <>
                   <img
                     src={tempCapturedFace}
-                    alt="Hasil Pindai Wajah (POV Depan)"
+                    alt="Hasil Foto Tampak Depan"
                     style={{ width: "100%", height: "100%", objectFit: "cover" }}
                   />
+
+                  {/* Sumbu Simetri Panduan Kelurusan (Saat Pratinjau) */}
+                  {registrationStep === "preview_front" && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        pointerEvents: "none",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center"
+                      }}
+                    >
+                      {/* Garis vertikal tengah */}
+                      <div
+                        style={{
+                          position: "absolute",
+                          width: "1px",
+                          height: "100%",
+                          backgroundColor: "rgba(56, 189, 248, 0.45)"
+                        }}
+                      />
+                      {/* Garis horizontal mata */}
+                      <div
+                        style={{
+                          position: "absolute",
+                          width: "100%",
+                          height: "1px",
+                          top: "42%",
+                          backgroundColor: "rgba(56, 189, 248, 0.45)"
+                        }}
+                      />
+                      {/* Oval panduan proporsi */}
+                      <div
+                        style={{
+                          width: "190px",
+                          height: "240px",
+                          border: "1.5px dashed rgba(56, 189, 248, 0.6)",
+                          borderRadius: "50%"
+                        }}
+                      />
+                    </div>
+                  )}
+
                   <div
                     style={{
                       position: "absolute",
                       bottom: "12px",
                       left: "50%",
                       transform: "translateX(-50%)",
-                      backgroundColor: "rgba(16, 185, 129, 0.92)",
+                      backgroundColor: registrationStep === "done" ? "rgba(16, 185, 129, 0.95)" : "rgba(15, 23, 42, 0.88)",
                       color: "#ffffff",
-                      padding: "5px 12px",
+                      padding: "6px 14px",
                       borderRadius: "20px",
                       fontSize: "11px",
                       fontWeight: "700",
                       whiteSpace: "nowrap",
-                      boxShadow: "0 2px 10px rgba(0,0,0,0.25)"
+                      boxShadow: "0 2px 10px rgba(0,0,0,0.3)"
                     }}
                   >
-                    ✓ Foto Wajah POV Depan Tersimpan
+                    {registrationStep === "done"
+                      ? "✓ Foto POV Depan Lurus Siap Disimpan"
+                      : "Pratinjau Foto Depan • Periksa Kelurusan Wajah"}
                   </div>
                 </>
               ) : (
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                    objectFit: "cover",
-                    transform: "scaleX(-1)"
-                  }}
-                />
+                <>
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    style={{
+                      width: "100%",
+                      height: "100%",
+                      objectFit: "cover",
+                      transform: "scaleX(-1)"
+                    }}
+                  />
+
+                  {/* Countdown Overlay 3.. 2.. 1.. */}
+                  {countdown !== null && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        inset: 0,
+                        backgroundColor: "rgba(0, 0, 0, 0.45)",
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        zIndex: 10
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: "90px",
+                          height: "90px",
+                          borderRadius: "50%",
+                          backgroundColor: "#007aff",
+                          color: "#ffffff",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          fontSize: "44px",
+                          fontWeight: "800",
+                          boxShadow: "0 0 30px rgba(0, 122, 255, 0.8)",
+                          marginBottom: "12px",
+                          animation: "pulse 1s infinite"
+                        }}
+                      >
+                        {countdown}
+                      </div>
+                      <div
+                        style={{
+                          color: "#ffffff",
+                          fontSize: "13px",
+                          fontWeight: "700",
+                          backgroundColor: "rgba(0,0,0,0.7)",
+                          padding: "5px 14px",
+                          borderRadius: "16px"
+                        }}
+                      >
+                        Tegakkan kepala, tatap lurus kamera...
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
 
-              {/* Multi-Angle Scanning Guide HUD */}
-              {!tempCapturedFace && (
+              {/* Multi-Angle Scanning Guide HUD (Hanya saat live video) */}
+              {registrationStep !== "preview_front" && registrationStep !== "done" && (
                 <>
                   {/* Oval Face Guide */}
                   <div
@@ -1176,7 +1336,7 @@ export default function ProfilePage({ user, onUpdateUser }) {
                     }}
                   />
 
-                  {/* Laser Sweeping Line */}
+                  {/* Laser Sweeping Line saat pindai sudut */}
                   {isScanningAngles && (
                     <div
                       style={{
@@ -1282,7 +1442,7 @@ export default function ProfilePage({ user, onUpdateUser }) {
                         bottom: "20px",
                         backgroundColor: completedAngles.front
                           ? "#10b981"
-                          : currentAngleIndex === 0 && isScanningAngles
+                          : currentAngleIndex === 0 && !completedAngles.front
                             ? "#0284c7"
                             : "rgba(15, 23, 42, 0.75)",
                         color: "#ffffff",
@@ -1293,7 +1453,7 @@ export default function ProfilePage({ user, onUpdateUser }) {
                         display: "flex",
                         alignItems: "center",
                         gap: "3px",
-                        border: currentAngleIndex === 0 && isScanningAngles ? "1.5px solid #38bdf8" : "1px solid rgba(255,255,255,0.2)"
+                        border: currentAngleIndex === 0 && !completedAngles.front ? "1.5px solid #38bdf8" : "1px solid rgba(255,255,255,0.2)"
                       }}
                     >
                       <ScanFace size={10} /> {completedAngles.front ? "Depan ✓" : "Depan"}
@@ -1396,20 +1556,57 @@ export default function ProfilePage({ user, onUpdateUser }) {
 
             {/* Modal Actions */}
             <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", width: "100%" }}>
-              {tempCapturedFace ? (
+              {registrationStep === "preview_front" ? (
                 <>
                   <button
                     type="button"
-                    onClick={() => {
-                      setTempCapturedFace(null);
-                      setCompletedAngles({ front: false, left: false, right: false, vertical: false });
-                    }}
+                    onClick={handleRetakeFrontFace}
                     style={{
                       padding: "11px 18px",
                       borderRadius: "14px",
                       border: "none",
                       backgroundColor: "#f2f2f7",
-                      fontSize: "13.5px",
+                      fontSize: "13px",
+                      fontWeight: "600",
+                      color: "#000000",
+                      cursor: "pointer"
+                    }}
+                  >
+                    Foto Ulang (Belum Lurus)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleProceedToAngleScan}
+                    style={{
+                      padding: "11px 20px",
+                      borderRadius: "14px",
+                      border: "none",
+                      backgroundColor: "#007aff",
+                      fontSize: "13px",
+                      fontWeight: "600",
+                      color: "#ffffff",
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      boxShadow: "0 4px 12px rgba(0, 122, 255, 0.25)"
+                    }}
+                  >
+                    <span>Wajah Sudah Lurus • Lanjut Pindai Gerakan</span>
+                    <ChevronRight size={15} />
+                  </button>
+                </>
+              ) : registrationStep === "done" ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleRetakeFrontFace}
+                    style={{
+                      padding: "11px 18px",
+                      borderRadius: "14px",
+                      border: "none",
+                      backgroundColor: "#f2f2f7",
+                      fontSize: "13px",
                       fontWeight: "600",
                       color: "#000000",
                       cursor: "pointer"
@@ -1425,7 +1622,7 @@ export default function ProfilePage({ user, onUpdateUser }) {
                       borderRadius: "14px",
                       border: "none",
                       backgroundColor: "#10b981",
-                      fontSize: "13.5px",
+                      fontSize: "13px",
                       fontWeight: "600",
                       color: "#ffffff",
                       cursor: "pointer",
@@ -1445,29 +1642,52 @@ export default function ProfilePage({ user, onUpdateUser }) {
                   Sedang Mengidentifikasi: {SCAN_ANGLES[currentAngleIndex].title}...
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={startFullBiometricScan}
-                  style={{
-                    width: "100%",
-                    padding: "13px 0",
-                    borderRadius: "14px",
-                    border: "none",
-                    backgroundColor: "#007aff",
-                    fontSize: "14px",
-                    fontWeight: "600",
-                    color: "#ffffff",
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "8px",
-                    boxShadow: "0 4px 14px rgba(0, 122, 255, 0.25)"
-                  }}
-                >
-                  <ScanFace size={18} />
-                  <span>Hadap Lurus & Mulai Pindai 4 Sudut</span>
-                </button>
+                <div style={{ display: "flex", gap: "10px", width: "100%" }}>
+                  <button
+                    type="button"
+                    disabled={countdown !== null}
+                    onClick={handleStartCountdown}
+                    style={{
+                      flex: 1,
+                      padding: "13px 0",
+                      borderRadius: "14px",
+                      border: "none",
+                      backgroundColor: "#007aff",
+                      fontSize: "13.5px",
+                      fontWeight: "700",
+                      color: "#ffffff",
+                      cursor: countdown !== null ? "not-allowed" : "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "8px",
+                      boxShadow: "0 4px 14px rgba(0, 122, 255, 0.28)",
+                      opacity: countdown !== null ? 0.7 : 1
+                    }}
+                  >
+                    <Camera size={18} />
+                    <span>{countdown !== null ? `Mempersiapkan... ${countdown}` : "Hitung Mundur 3 Detik & Jepret"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={countdown !== null}
+                    onClick={executeCaptureFrontFace}
+                    style={{
+                      padding: "13px 16px",
+                      borderRadius: "14px",
+                      border: "1px solid #d1d5db",
+                      backgroundColor: "#f9fafb",
+                      fontSize: "12.5px",
+                      fontWeight: "600",
+                      color: "#374151",
+                      cursor: countdown !== null ? "not-allowed" : "pointer",
+                      whiteSpace: "nowrap"
+                    }}
+                  >
+                    Jepret Langsung
+                  </button>
+                </div>
               )}
             </div>
           </div>
