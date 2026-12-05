@@ -1,7 +1,13 @@
-import React, { useState, useEffect, useRef } from "react";
-import { ChevronDown, User, Lock, LogOut, ShieldCheck, Camera, Sparkles } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { ChevronDown, User, LogOut, Camera, Menu } from "lucide-react";
 
-export default function RoleTopHeader({ user, setActiveTab, onLogout, currentTabLabel }) {
+export default function RoleTopHeader({
+  user,
+  setActiveTab,
+  onLogout,
+  currentTabLabel,
+  onToggleMobileMenu
+}) {
   const [showDropdown, setShowDropdown] = useState(false);
   const [timeString, setTimeString] = useState("");
   const dropdownRef = useRef(null);
@@ -58,45 +64,73 @@ export default function RoleTopHeader({ user, setActiveTab, onLogout, currentTab
       .toUpperCase() || "US";
 
   return (
-    <header
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        padding: "14px 36px",
-        backgroundColor: "#ffffff",
-        borderBottom: "1px solid rgba(0, 0, 0, 0.06)",
-        position: "sticky",
-        top: 0,
-        zIndex: 50,
-        boxShadow: "0 1px 3px rgba(0,0,0,0.02)"
-      }}
-    >
-      {/* Kiri: Indikator Waktu / Sesi Real-Time */}
-      <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+    <header className="role-top-header">
+      {/* Kiri: Tombol Menu Mobile + Indikator Waktu / Sesi Real-Time */}
+      <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+        {onToggleMobileMenu && (
+          <button
+            type="button"
+            className="mobile-menu-btn"
+            onClick={onToggleMobileMenu}
+            aria-label="Buka menu navigasi"
+          >
+            <Menu size={20} />
+          </button>
+        )}
         <div
           style={{
             width: "8px",
             height: "8px",
             borderRadius: "50%",
             backgroundColor: "#10b981",
-            boxShadow: "0 0 0 3px rgba(16, 185, 129, 0.2)"
+            boxShadow: "0 0 0 3px rgba(16, 185, 129, 0.2)",
+            flexShrink: 0
           }}
         />
-        <span style={{ fontSize: "12.5px", fontWeight: "600", color: "#475569" }}>
+        <span style={{ fontSize: "12.5px", fontWeight: "600", color: "#475569", whiteSpace: "nowrap" }}>
           {timeString || "Sinkron Sistem"}
         </span>
         {currentTabLabel && (
-          <>
+          <span className="role-header-breadcrumb" style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
             <span style={{ color: "#cbd5e1" }}>/</span>
             <span style={{ fontSize: "12.5px", color: "#64748b", fontWeight: "500" }}>
               {currentTabLabel}
             </span>
-          </>
+          </span>
         )}
       </div>
 
-      {/* Kanan Atas: Widget Profil Pengguna (Sesuai Permintaan Revisi) */}
+      {/* Kanan Atas */}
+      {userRole === "penghuni" ? (
+        <button
+          type="button"
+          onClick={() => {
+            if (onLogout) onLogout();
+          }}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "8px",
+            backgroundColor: "#fef2f2",
+            border: "1px solid #fecaca",
+            borderRadius: "24px",
+            padding: "8px 16px",
+            color: "#dc2626",
+            fontSize: "13px",
+            fontWeight: "600",
+            cursor: "pointer",
+            boxShadow: "0 2px 6px rgba(239, 68, 68, 0.08)",
+            transition: "all 0.15s ease",
+            flexShrink: 0
+          }}
+          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#fee2e2")}
+          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "#fef2f2")}
+          title="Keluar dari akun"
+        >
+          <LogOut size={15} color="#dc2626" />
+          <span>Logout</span>
+        </button>
+      ) : (
       <div style={{ position: "relative" }} ref={dropdownRef}>
         <button
           type="button"
@@ -143,8 +177,8 @@ export default function RoleTopHeader({ user, setActiveTab, onLogout, currentTab
             )}
           </div>
 
-          {/* User Name & Role Pill */}
-          <div style={{ textAlign: "left", display: "flex", flexDirection: "column", gap: "1px" }}>
+        {/* User Name & Role Pill */}
+          <div className="role-header-breadcrumb" style={{ textAlign: "left", display: "flex", flexDirection: "column", gap: "1px" }}>
             <span
               style={{
                 fontSize: "13px",
@@ -315,6 +349,7 @@ export default function RoleTopHeader({ user, setActiveTab, onLogout, currentTab
           </div>
         )}
       </div>
+      )}
     </header>
   );
 }

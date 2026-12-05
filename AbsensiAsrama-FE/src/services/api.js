@@ -132,8 +132,17 @@ export async function recordPresensi(presensiData) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(presensiData)
     });
-    if (!res.ok) throw new Error("Gagal menyimpan presensi");
-    return await res.json();
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      return {
+        success: false,
+        status: res.status,
+        alreadySubmitted: Boolean(data?.alreadySubmitted) || res.status === 409,
+        session: data?.session,
+        message: data?.message || "Gagal menyimpan presensi"
+      };
+    }
+    return data;
   } catch (err) {
     console.warn("Gagal simpan presensi ke backend:", err);
     return null;
@@ -181,9 +190,12 @@ export async function submitIzin(izinData) {
 /**
  * Ambil data presensi dari backend
  */
-export async function getPresensi() {
+export async function getPresensi(idUser = null) {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/presensi`);
+    const url = idUser
+      ? `${API_BASE_URL}/api/presensi?idUser=${encodeURIComponent(idUser)}`
+      : `${API_BASE_URL}/api/presensi`;
+    const res = await fetch(url);
     if (!res.ok) throw new Error("Gagal mengambil data presensi");
     return await res.json();
   } catch (err) {
@@ -582,6 +594,39 @@ export async function checkoutBukuTamu(idTamu) {
   return { success: true };
 }
 
+export async function updateBukuTamuStatus(idTamu, status) {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/buku-tamu/${idTamu}/status`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status })
+    });
+    if (res.ok) return await res.json();
+  } catch (err) {
+    console.warn("Update status buku tamu lokal:", err);
+  }
+  const cached = localStorage.getItem("mynava_buku_tamu");
+  if (cached) {
+    const list = JSON.parse(cached);
+    const updated = list.map((item) =>
+      item.idTamu === idTamu
+        ? {
+            ...item,
+            status,
+            waktuKeluar:
+              status === "Selesai berkunjung"
+                ? new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB"
+                : status === "Sedang berkunjung"
+                ? "—"
+                : item.waktuKeluar
+          }
+        : item
+    );
+    localStorage.setItem("mynava_buku_tamu", JSON.stringify(updated));
+  }
+  return { success: true };
+}
+
 /**
  * Keluar-Masuk Malam (CRUD & Kembali)
  */
@@ -804,6 +849,54 @@ export async function deleteEvent(idEvent) {
     localStorage.setItem("mynava_events_cache", JSON.stringify(filtered));
   }
   return { success: true };
+}
+
+/**
+ * Cek sisa kuota izin penghuni per semester
+ */
+export async function getKuotaIzin(nim) {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/perizinan/kuota/${nim}`);
+    if (res.ok) return await res.json();
+  } catch (err) {
+    console.warn("Gagal cek kuota izin:", err);
+  }
+  return { kuotaMaksimal: 6, kuotaTerpakai: 0, kuotaSisa: 6 };
+}
+
+/**
+ * Update status presensi oleh fasilitator
+ */
+export async function updatePresensiStatus(idPresensi, status, keterangan) {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/presensi/${idPresensi}/status`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status, keterangan })
+    });
+    if (res.ok) return await res.json();
+  } catch (err) {
+    console.warn("Gagal update status presensi:", err);
+  }
+  return { success: false };
+}
+
+/**
+ * Submit izin dengan response body (mendukung error kuota)
+ */
+export async function submitIzinWithResponse(payload) {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/perizinan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    return { ok: res.ok, status: res.status, data };
+  } catch (err) {
+    console.warn("Gagal submit izin:", err);
+    return { ok: false, status: 0, data: { message: "Tidak dapat terhubung ke server." } };
+  }
 }
 
 

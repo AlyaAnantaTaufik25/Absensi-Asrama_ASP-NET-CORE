@@ -6,8 +6,11 @@ import {
   returnKeluarMasuk,
   getBukuTamu,
   createBukuTamu,
-  checkoutBukuTamu
+  updateBukuTamuStatus,
+  getUsers
 } from "../../services/api";
+import { showToast } from "../../utils/toast";
+import { getCurrentTimeLocalHHMM, getTodayLocalISO, isPastTimeForDate } from "../../utils/dateUtils";
 
 export default function KeluarMasukPage() {
   const [subTab, setSubTab] = useState("keluar-masuk"); // "keluar-masuk" | "buku-tamu"
@@ -17,6 +20,7 @@ export default function KeluarMasukPage() {
 
   // Buku tamu records
   const [guestLogs, setGuestLogs] = useState([]);
+  const [residentOptions, setResidentOptions] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Modals
@@ -28,12 +32,14 @@ export default function KeluarMasukPage() {
     relation: "",
     residentName: "",
     nimMahasiswa: "",
+    kamar: "",
     notes: ""
   });
 
   const [newNightLog, setNewNightLog] = useState({
     namaSantri: "",
-    kamar: "B-302",
+    nim: "",
+    kamar: "",
     alasan: "Keperluan mendesak / kegiatan kampus",
     jamKeluar: ""
   });
@@ -42,36 +48,63 @@ export default function KeluarMasukPage() {
     async function loadData() {
       setLoading(true);
       try {
-        const [kmList, guestList] = await Promise.all([
+        const [kmList, guestList, usersList] = await Promise.all([
           getKeluarMasuk(),
-          getBukuTamu()
+          getBukuTamu(),
+          getUsers()
         ]);
+        const residents = Array.isArray(usersList)
+          ? usersList.filter(
+              (u) =>
+                u.role?.toLowerCase() === "penghuni" ||
+                u.role?.toLowerCase() === "mahasiswa"
+            )
+          : [];
+        setResidentOptions(residents);
+
         if (Array.isArray(kmList)) {
           setNightLogs(
-            kmList.map((item) => ({
-              id: item.idLog,
-              name: item.namaSantri,
-              room: item.kamar || "B-302",
-              reason: item.alasan,
-              timeOut: item.jamKeluar,
-              timeIn: item.jamKembali || "—",
-              status: item.status === "Sudah kembali" ? "Sudah kembali" : "Di luar"
-            }))
+            kmList.map((item) => {
+              const matchedUser = residents.find(
+                (r) =>
+                  (item.nim && r.nim === item.nim) ||
+                  (item.namaSantri && r.nama?.toLowerCase() === item.namaSantri?.toLowerCase())
+              );
+              return {
+                id: item.idLog,
+                name: item.namaSantri,
+                nim: item.nim || matchedUser?.nim || "-",
+                room: item.kamar || matchedUser?.nomorKamar || "-",
+                reason: item.alasan,
+                timeOut: item.jamKeluar,
+                timeIn: item.jamKembali || "—",
+                status: item.status === "Sudah kembali" ? "Sudah kembali" : "Di luar"
+              };
+            })
           );
         }
         if (Array.isArray(guestList)) {
           setGuestLogs(
-            guestList.map((item) => ({
-              id: item.idTamu,
-              code: `TM-${String(item.idTamu).padStart(3, "0")}`,
-              guestName: item.namaTamu,
-              relation: item.relasi || "Teman",
-              residentName: item.namaPenghuni || "Mahasiswa Asrama",
-              timeIn: item.waktuMasuk || "—",
-              timeOut: item.waktuKeluar || "—",
-              status: item.status || "Sedang berkunjung",
-              notes: item.catatan || "Kunjungan"
-            }))
+            guestList.map((item) => {
+              const matchedUser = residents.find(
+                (r) =>
+                  (item.nimMahasiswa && r.nim === item.nimMahasiswa) ||
+                  (item.namaPenghuni && r.nama?.toLowerCase() === item.namaPenghuni?.toLowerCase())
+              );
+              return {
+                id: item.idTamu,
+                code: `TM-${String(item.idTamu).padStart(3, "0")}`,
+                guestName: item.namaTamu,
+                relation: item.relasi || "Teman",
+                residentName: item.namaPenghuni || "Mahasiswa Asrama",
+                nimMahasiswa: item.nimMahasiswa || matchedUser?.nim || "-",
+                kamar: item.kamar || matchedUser?.nomorKamar || "-",
+                timeIn: item.waktuMasuk || "—",
+                timeOut: item.waktuKeluar || "—",
+                status: item.status || "Sedang berkunjung",
+                notes: item.catatan || "Kunjungan"
+              };
+            })
           );
         }
       } catch (err) {
@@ -105,13 +138,25 @@ export default function KeluarMasukPage() {
 
   const handleAddNightLog = async (e) => {
     e.preventDefault();
-    if (!newNightLog.namaSantri) return;
+    if (!newNightLog.namaSantri.trim()) return;
+    if (!newNightLog.nim.trim() || !newNightLog.kamar.trim()) {
+      showToast("NIM dan Nomor Kamar mahasiswa wajib diisi.", "warning");
+      return;
+    }
 
-    const currentTime = newNightLog.jamKeluar || (new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB");
+    if (newNightLog.jamKeluar && isPastTimeForDate(getTodayLocalISO(), newNightLog.jamKeluar)) {
+      showToast("Jam keluar tidak boleh menggunakan waktu yang sudah berlalu.", "warning");
+      return;
+    }
+
+    const currentTime = newNightLog.jamKeluar
+      ? `${newNightLog.jamKeluar} WIB`
+      : new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB";
 
     const payload = {
-      namaSantri: newNightLog.namaSantri,
-      kamar: newNightLog.kamar,
+      namaSantri: newNightLog.namaSantri.trim(),
+      nim: newNightLog.nim.trim(),
+      kamar: newNightLog.kamar.trim(),
       alasan: newNightLog.alasan,
       jamKeluar: currentTime
     };
@@ -122,22 +167,26 @@ export default function KeluarMasukPage() {
       setNightLogs((prev) => [
         {
           id: newId,
-          name: newNightLog.namaSantri,
-          room: newNightLog.kamar,
-          reason: newNightLog.alasan,
+          name: payload.namaSantri,
+          nim: payload.nim,
+          room: payload.kamar,
+          reason: payload.alasan,
           timeOut: currentTime,
           timeIn: "—",
           status: "Di luar"
         },
         ...prev
       ]);
+      showToast("Catatan keluar-masuk malam berhasil disimpan.", "success");
     } catch (err) {
       console.warn("Gagal simpan keluar masuk:", err);
+      showToast("Gagal menyimpan catatan keluar masuk.", "error");
     }
 
     setNewNightLog({
       namaSantri: "",
-      kamar: "B-302",
+      nim: "",
+      kamar: "",
       alasan: "Keperluan mendesak / kegiatan kampus",
       jamKeluar: ""
     });
@@ -146,15 +195,16 @@ export default function KeluarMasukPage() {
 
   const handleAddGuest = async (e) => {
     e.preventDefault();
-    if (!newGuest.guestName) return;
+    if (!newGuest.guestName.trim()) return;
 
     const currentTime = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB";
 
     const payload = {
-      namaTamu: newGuest.guestName,
+      namaTamu: newGuest.guestName.trim(),
       relasi: newGuest.relation || "Teman",
-      namaPenghuni: newGuest.residentName,
-      nimMahasiswa: newGuest.nimMahasiswa,
+      namaPenghuni: newGuest.residentName.trim(),
+      nimMahasiswa: newGuest.nimMahasiswa.trim(),
+      kamar: newGuest.kamar.trim(),
       waktuMasuk: currentTime,
       catatan: newGuest.notes || "Kunjungan"
     };
@@ -166,18 +216,22 @@ export default function KeluarMasukPage() {
         {
           id: newId,
           code: `TM-${String(newId).padStart(3, "0")}`,
-          guestName: newGuest.guestName,
-          relation: newGuest.relation || "Teman",
-          residentName: newGuest.residentName,
+          guestName: payload.namaTamu,
+          relation: payload.relasi,
+          residentName: payload.namaPenghuni,
+          nimMahasiswa: payload.nimMahasiswa || "-",
+          kamar: payload.kamar || "-",
           timeIn: currentTime,
           timeOut: "—",
           status: "Sedang berkunjung",
-          notes: newGuest.notes || "Kunjungan"
+          notes: payload.catatan
         },
         ...prev
       ]);
+      showToast("Data tamu masuk berhasil dicatat.", "success");
     } catch (err) {
       console.warn("Gagal simpan buku tamu:", err);
+      showToast("Gagal menyimpan data buku tamu.", "error");
     }
 
     setNewGuest({
@@ -185,24 +239,37 @@ export default function KeluarMasukPage() {
       relation: "",
       residentName: "",
       nimMahasiswa: "",
+      kamar: "",
       notes: ""
     });
     setGuestModalOpen(false);
   };
 
-  const handleCheckoutGuest = async (idTamu) => {
-    const timeOut = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB";
+  const handleUpdateGuestStatus = async (idTamu, nextStatus) => {
+    const nowTime = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB";
     setGuestLogs((prev) =>
       prev.map((item) =>
         item.id === idTamu
-          ? { ...item, status: "Selesai berkunjung", timeOut }
+          ? {
+              ...item,
+              status: nextStatus,
+              timeOut:
+                nextStatus === "Selesai berkunjung"
+                  ? item.timeOut && item.timeOut !== "—"
+                    ? item.timeOut
+                    : nowTime
+                  : nextStatus === "Sedang berkunjung"
+                  ? "—"
+                  : item.timeOut
+            }
           : item
       )
     );
     try {
-      await checkoutBukuTamu(idTamu);
+      await updateBukuTamuStatus(idTamu, nextStatus);
+      showToast(`Status tamu diperbarui menjadi "${nextStatus}".`, "success");
     } catch (err) {
-      console.warn("Gagal checkout tamu:", err);
+      console.warn("Gagal ubah status buku tamu:", err);
     }
   };
 
@@ -338,6 +405,8 @@ export default function KeluarMasukPage() {
               <thead>
                 <tr style={{ backgroundColor: "#fafafc", borderBottom: "1px solid #e5e5ea", color: "#8e8e93", fontSize: "11.5px", fontWeight: "600", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                   <th style={{ padding: "16px 20px" }}>Penghuni</th>
+                  <th style={{ padding: "16px 20px" }}>NIM</th>
+                  <th style={{ padding: "16px 20px" }}>No. Kamar</th>
                   <th style={{ padding: "16px 20px" }}>Keperluan</th>
                   <th style={{ padding: "16px 20px" }}>Keluar</th>
                   <th style={{ padding: "16px 20px" }}>Kembali</th>
@@ -348,7 +417,7 @@ export default function KeluarMasukPage() {
               <tbody>
                 {nightLogs.length === 0 ? (
                   <tr>
-                    <td colSpan={6} style={{ textAlign: "center", padding: "48px 16px", color: "#8e8e93", fontSize: "13.5px" }}>
+                    <td colSpan={8} style={{ textAlign: "center", padding: "48px 16px", color: "#8e8e93", fontSize: "13.5px" }}>
                       Belum ada catatan keluar-masuk malam tercatat.
                     </td>
                   </tr>
@@ -367,10 +436,17 @@ export default function KeluarMasukPage() {
                       >
                         <td style={{ padding: "14px 20px" }}>
                           <div style={{ fontWeight: "600", color: "#1c1c1e" }}>{row.name}</div>
-                          <div style={{ fontSize: "12px", color: "#8e8e93" }}>{row.room}</div>
+                        </td>
+                        <td style={{ padding: "14px 20px", color: "#475569", fontWeight: "500" }}>
+                          {row.nim || "-"}
+                        </td>
+                        <td style={{ padding: "14px 20px" }}>
+                          <span style={{ fontWeight: "600", color: "#007aff", backgroundColor: "rgba(0, 122, 255, 0.08)", padding: "3px 9px", borderRadius: "8px", fontSize: "12px" }}>
+                            {row.room || "-"}
+                          </span>
                         </td>
                         <td style={{ padding: "14px 20px", color: "#1c1c1e", fontWeight: "500" }}>
-                          {row.purpose}
+                          {row.reason || "-"}
                         </td>
                         <td style={{ padding: "14px 20px", color: "#8e8e93" }}>
                           {row.timeOut}
@@ -431,15 +507,16 @@ export default function KeluarMasukPage() {
                   <th style={{ padding: "16px 20px" }}>Nama Tamu</th>
                   <th style={{ padding: "16px 20px" }}>Hubungan</th>
                   <th style={{ padding: "16px 20px" }}>Mahasiswa Dikunjungi</th>
+                  <th style={{ padding: "16px 20px" }}>NIM & Kamar</th>
                   <th style={{ padding: "16px 20px" }}>Masuk</th>
                   <th style={{ padding: "16px 20px" }}>Keluar</th>
-                  <th style={{ padding: "16px 20px" }}>Status</th>
+                  <th style={{ padding: "16px 20px" }}>Status (Ubah)</th>
                 </tr>
               </thead>
               <tbody>
                 {guestLogs.length === 0 ? (
                   <tr>
-                    <td colSpan={7} style={{ textAlign: "center", padding: "48px 16px", color: "#8e8e93", fontSize: "13.5px" }}>
+                    <td colSpan={8} style={{ textAlign: "center", padding: "48px 16px", color: "#8e8e93", fontSize: "13.5px" }}>
                       Belum ada catatan buku tamu tercatat hari ini.
                     </td>
                   </tr>
@@ -456,7 +533,7 @@ export default function KeluarMasukPage() {
                     >
                       <td style={{ padding: "14px 20px" }}>
                         <span style={{ fontWeight: "600", color: "#007aff", backgroundColor: "rgba(0, 122, 255, 0.08)", padding: "3px 8px", borderRadius: "6px", fontSize: "12px" }}>
-                          {row.id}
+                          {row.code}
                         </span>
                       </td>
                       <td style={{ padding: "14px 20px", fontWeight: "600", color: "#1c1c1e" }}>
@@ -465,8 +542,16 @@ export default function KeluarMasukPage() {
                       <td style={{ padding: "14px 20px", color: "#8e8e93" }}>
                         {row.relation}
                       </td>
-                      <td style={{ padding: "14px 20px", color: "#1c1c1e" }}>
+                      <td style={{ padding: "14px 20px", color: "#1c1c1e", fontWeight: "500" }}>
                         {row.residentName}
+                      </td>
+                      <td style={{ padding: "14px 20px" }}>
+                        <div style={{ fontSize: "12.5px", fontWeight: "600", color: "#1c1c1e" }}>
+                          NIM: {row.nimMahasiswa || "-"}
+                        </div>
+                        <div style={{ fontSize: "11.5px", color: "#64748b" }}>
+                          Kamar: {row.kamar || "-"}
+                        </div>
                       </td>
                       <td style={{ padding: "14px 20px", color: "#8e8e93" }}>
                         {row.timeIn}
@@ -475,19 +560,36 @@ export default function KeluarMasukPage() {
                         {row.timeOut}
                       </td>
                       <td style={{ padding: "14px 20px" }}>
-                        <span
+                        <select
+                          value={row.status}
+                          onChange={(e) => handleUpdateGuestStatus(row.id, e.target.value)}
                           style={{
-                            backgroundColor: row.status === "Sedang berkunjung" ? "rgba(0, 122, 255, 0.12)" : "rgba(52, 199, 89, 0.12)",
-                            color: row.status === "Sedang berkunjung" ? "#007aff" : "#34c759",
+                            backgroundColor:
+                              row.status === "Sedang berkunjung"
+                                ? "rgba(0, 122, 255, 0.1)"
+                                : row.status === "Selesai berkunjung"
+                                ? "rgba(52, 199, 89, 0.12)"
+                                : "rgba(255, 59, 48, 0.1)",
+                            color:
+                              row.status === "Sedang berkunjung"
+                                ? "#007aff"
+                                : row.status === "Selesai berkunjung"
+                                ? "#15803d"
+                                : "#dc2626",
                             fontSize: "12px",
                             fontWeight: "600",
-                            padding: "4px 10px",
-                            borderRadius: "12px",
-                            display: "inline-block"
+                            padding: "6px 10px",
+                            borderRadius: "10px",
+                            border: "1px solid rgba(0,0,0,0.08)",
+                            cursor: "pointer",
+                            outline: "none",
+                            fontFamily: fontStack
                           }}
                         >
-                          {row.status}
-                        </span>
+                          <option value="Sedang berkunjung">Sedang berkunjung</option>
+                          <option value="Selesai berkunjung">Selesai berkunjung</option>
+                          <option value="Dibatalkan">Dibatalkan</option>
+                        </select>
                       </td>
                     </tr>
                   ))
@@ -501,32 +603,17 @@ export default function KeluarMasukPage() {
       {/* Guest Modal */}
       {guestModalOpen && (
         <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.35)",
-            backdropFilter: "blur(6px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 100,
-            padding: "20px",
-            fontFamily: fontStack
-          }}
+          className="mynava-modal-overlay"
+          onClick={() => setGuestModalOpen(false)}
         >
           <div
+            className="mynava-modal-card"
             style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "20px",
-              width: "100%",
-              maxWidth: "460px",
+              maxWidth: "480px",
               padding: "26px",
-              boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-              border: "1px solid rgba(0, 0, 0, 0.05)"
+              fontFamily: fontStack
             }}
+            onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px" }}>
               <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#1c1c1e", margin: 0 }}>
@@ -534,14 +621,14 @@ export default function KeluarMasukPage() {
               </h2>
               <button
                 type="button"
+                className="mynava-modal-close-btn"
                 onClick={() => setGuestModalOpen(false)}
-                style={{ background: "none", border: "none", color: "#8e8e93", cursor: "pointer", padding: "4px" }}
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             </div>
 
-            <form onSubmit={handleAddGuest} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+            <form onSubmit={handleAddGuest} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
               <div>
                 <label style={{ display: "block", fontSize: "13px", fontWeight: "600", color: "#1c1c1e", marginBottom: "6px" }}>
                   Nama Lengkap Tamu
@@ -591,28 +678,94 @@ export default function KeluarMasukPage() {
                 />
               </div>
 
-              <div>
-                <label style={{ display: "block", fontSize: "13px", fontWeight: "600", color: "#1c1c1e", marginBottom: "6px" }}>
-                  NIM Mahasiswa yang Dikunjungi
-                </label>
-                <input
-                  type="text"
-                  value={newGuest.nimMahasiswa}
-                  onChange={(e) => setNewGuest({ ...newGuest, nimMahasiswa: e.target.value })}
-                  placeholder="Contoh: 2311523005"
-                  style={{
-                    width: "100%",
-                    padding: "10px 14px",
-                    borderRadius: "12px",
-                    border: "1px solid #e5e5ea",
-                    fontSize: "13.5px",
-                    fontFamily: fontStack,
-                    outline: "none",
-                    backgroundColor: "#f2f2f7",
-                    color: "#1c1c1e",
-                    boxSizing: "border-box"
-                  }}
-                />
+              {residentOptions.length > 0 && (
+                <div>
+                  <label style={{ display: "block", fontSize: "13px", fontWeight: "600", color: "#1c1c1e", marginBottom: "6px" }}>
+                    Pilih Mahasiswa yang Dikunjungi (Opsional)
+                  </label>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const sel = residentOptions.find((r) => String(r.idUser) === e.target.value);
+                      if (sel) {
+                        setNewGuest((prev) => ({
+                          ...prev,
+                          residentName: sel.nama || "",
+                          nimMahasiswa: sel.nim || "",
+                          kamar: sel.nomorKamar || ""
+                        }));
+                      }
+                    }}
+                    style={{
+                      width: "100%",
+                      padding: "10px 14px",
+                      borderRadius: "12px",
+                      border: "1px solid #e5e5ea",
+                      fontSize: "13.5px",
+                      fontFamily: fontStack,
+                      outline: "none",
+                      backgroundColor: "#f8fafc",
+                      color: "#1c1c1e",
+                      boxSizing: "border-box"
+                    }}
+                  >
+                    <option value="">-- Pilih cepat dari daftar penghuni --</option>
+                    {residentOptions.map((r) => (
+                      <option key={r.idUser} value={r.idUser}>
+                        {r.nama} ({r.nim}) — Kamar {r.nomorKamar || "-"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="mobile-stack-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                <div>
+                  <label style={{ display: "block", fontSize: "13px", fontWeight: "600", color: "#1c1c1e", marginBottom: "6px" }}>
+                    NIM Mahasiswa
+                  </label>
+                  <input
+                    type="text"
+                    value={newGuest.nimMahasiswa}
+                    onChange={(e) => setNewGuest({ ...newGuest, nimMahasiswa: e.target.value })}
+                    placeholder="Contoh: 2311523005"
+                    style={{
+                      width: "100%",
+                      padding: "10px 14px",
+                      borderRadius: "12px",
+                      border: "1px solid #e5e5ea",
+                      fontSize: "13.5px",
+                      fontFamily: fontStack,
+                      outline: "none",
+                      backgroundColor: "#f2f2f7",
+                      color: "#1c1c1e",
+                      boxSizing: "border-box"
+                    }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: "block", fontSize: "13px", fontWeight: "600", color: "#1c1c1e", marginBottom: "6px" }}>
+                    No. Kamar
+                  </label>
+                  <input
+                    type="text"
+                    value={newGuest.kamar}
+                    onChange={(e) => setNewGuest({ ...newGuest, kamar: e.target.value })}
+                    placeholder="Contoh: HJ-302"
+                    style={{
+                      width: "100%",
+                      padding: "10px 14px",
+                      borderRadius: "12px",
+                      border: "1px solid #e5e5ea",
+                      fontSize: "13.5px",
+                      fontFamily: fontStack,
+                      outline: "none",
+                      backgroundColor: "#f2f2f7",
+                      color: "#1c1c1e",
+                      boxSizing: "border-box"
+                    }}
+                  />
+                </div>
               </div>
 
               <div>
@@ -621,9 +774,10 @@ export default function KeluarMasukPage() {
                 </label>
                 <input
                   type="text"
+                  required
                   value={newGuest.residentName}
                   onChange={(e) => setNewGuest({ ...newGuest, residentName: e.target.value })}
-                  placeholder="Contoh: Fikri Ramadhan - Kamar B-301"
+                  placeholder="Contoh: Alya Ananta"
                   style={{
                     width: "100%",
                     padding: "10px 14px",
@@ -708,32 +862,15 @@ export default function KeluarMasukPage() {
       {/* Night Exit Modal */}
       {nightModalOpen && (
         <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.35)",
-            backdropFilter: "blur(6px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 100,
-            padding: "20px",
-            fontFamily: fontStack
-          }}
+          className="mynava-modal-overlay"
           onClick={() => setNightModalOpen(false)}
         >
           <div
+            className="mynava-modal-card"
             style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "20px",
               padding: "28px",
-              width: "100%",
-              maxWidth: "440px",
-              boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-              border: "1px solid rgba(0, 0, 0, 0.05)"
+              maxWidth: "460px",
+              fontFamily: fontStack
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -746,28 +883,59 @@ export default function KeluarMasukPage() {
               </div>
               <button
                 type="button"
+                className="mynava-modal-close-btn"
                 onClick={() => setNightModalOpen(false)}
-                style={{
-                  border: "none",
-                  backgroundColor: "#f2f2f7",
-                  width: "28px",
-                  height: "28px",
-                  borderRadius: "50%",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  color: "#8e8e93"
-                }}
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
 
-            <form onSubmit={handleAddNightLog} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+            <form onSubmit={handleAddNightLog} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              {residentOptions.length > 0 && (
+                <div>
+                  <label style={{ display: "block", fontSize: "12px", fontWeight: "600", color: "#1c1c1e", marginBottom: "6px" }}>
+                    Pilih Mahasiswa (Otomatis Isi NIM & Kamar)
+                  </label>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const sel = residentOptions.find((r) => String(r.idUser) === e.target.value);
+                      if (sel) {
+                        setNewNightLog((prev) => ({
+                          ...prev,
+                          namaSantri: sel.nama || "",
+                          nim: sel.nim || "",
+                          kamar: sel.nomorKamar || ""
+                        }));
+                      }
+                    }}
+                    style={{
+                      width: "100%",
+                      height: "42px",
+                      padding: "0 12px",
+                      borderRadius: "12px",
+                      border: "1px solid #e5e5ea",
+                      fontSize: "13px",
+                      fontFamily: fontStack,
+                      outline: "none",
+                      backgroundColor: "#f8fafc",
+                      color: "#1c1c1e",
+                      boxSizing: "border-box"
+                    }}
+                  >
+                    <option value="">-- Pilih dari daftar mahasiswa --</option>
+                    {residentOptions.map((r) => (
+                      <option key={r.idUser} value={r.idUser}>
+                        {r.nama} ({r.nim}) — Kamar {r.nomorKamar || "-"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label style={{ display: "block", fontSize: "12px", fontWeight: "600", color: "#1c1c1e", marginBottom: "6px" }}>
-                  Nama Mahasiswa
+                  Nama Mahasiswa *
                 </label>
                 <input
                   type="text"
@@ -791,16 +959,17 @@ export default function KeluarMasukPage() {
                 />
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+              <div className="mobile-stack-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                 <div>
                   <label style={{ display: "block", fontSize: "12px", fontWeight: "600", color: "#1c1c1e", marginBottom: "6px" }}>
-                    Kamar
+                    NIM *
                   </label>
                   <input
                     type="text"
                     required
-                    value={newNightLog.kamar}
-                    onChange={(e) => setNewNightLog({ ...newNightLog, kamar: e.target.value })}
+                    placeholder="Contoh: 2311523005"
+                    value={newNightLog.nim}
+                    onChange={(e) => setNewNightLog({ ...newNightLog, nim: e.target.value })}
                     style={{
                       width: "100%",
                       height: "42px",
@@ -819,12 +988,14 @@ export default function KeluarMasukPage() {
 
                 <div>
                   <label style={{ display: "block", fontSize: "12px", fontWeight: "600", color: "#1c1c1e", marginBottom: "6px" }}>
-                    Jam Keluar
+                    No. Kamar *
                   </label>
                   <input
-                    type="time"
-                    value={newNightLog.jamKeluar}
-                    onChange={(e) => setNewNightLog({ ...newNightLog, jamKeluar: e.target.value })}
+                    type="text"
+                    required
+                    placeholder="Contoh: HJ-302"
+                    value={newNightLog.kamar}
+                    onChange={(e) => setNewNightLog({ ...newNightLog, kamar: e.target.value })}
                     style={{
                       width: "100%",
                       height: "42px",
@@ -840,6 +1011,38 @@ export default function KeluarMasukPage() {
                     }}
                   />
                 </div>
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "12px", fontWeight: "600", color: "#1c1c1e", marginBottom: "6px" }}>
+                  Jam Keluar (WIB)
+                </label>
+                <input
+                  type="time"
+                  min={getCurrentTimeLocalHHMM()}
+                  value={newNightLog.jamKeluar}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val && isPastTimeForDate(getTodayLocalISO(), val)) {
+                      showToast("Jam keluar tidak boleh waktu yang sudah berlalu.", "warning");
+                      return;
+                    }
+                    setNewNightLog({ ...newNightLog, jamKeluar: val });
+                  }}
+                  style={{
+                    width: "100%",
+                    height: "42px",
+                    padding: "0 14px",
+                    borderRadius: "12px",
+                    border: "1px solid #e5e5ea",
+                    fontSize: "13.5px",
+                    fontFamily: fontStack,
+                    outline: "none",
+                    backgroundColor: "#f2f2f7",
+                    color: "#1c1c1e",
+                    boxSizing: "border-box"
+                  }}
+                />
               </div>
 
               <div>

@@ -146,9 +146,9 @@ export default function MasterDataPage() {
             nama: g.namaGedung,
             idUser: g.idUser,
             fasil: g.namaFasil || "-",
-            lat: "-0.9144",
-            lng: "100.4608",
-            radius: "100m"
+            lat: g.latitude != null ? String(g.latitude) : "-0.9144",
+            lng: g.longitude != null ? String(g.longitude) : "100.4608",
+            radius: `${g.radius || 150}m`
           }))
         );
         setError(null);
@@ -169,9 +169,9 @@ export default function MasterDataPage() {
             nama: g.namaGedung,
             idUser: g.idUser,
             fasil: g.namaFasil || "-",
-            lat: "-0.9144",
-            lng: "100.4608",
-            radius: "100m"
+            lat: g.latitude != null ? String(g.latitude) : "-0.9144",
+            lng: g.longitude != null ? String(g.longitude) : "100.4608",
+            radius: `${g.radius || 150}m`
           }))
         );
       } catch {}
@@ -284,16 +284,17 @@ export default function MasterDataPage() {
 
   const handleOpenTambahGedung = () => {
     setEditingGedung(null);
-    setSelectedFasils([]);
+    const defaultFasil = fasilOptions[0];
+    setSelectedFasils(defaultFasil ? [defaultFasil.nama] : []);
     setFormGedung({
       nama: "",
-      namaFasil: "",
-      idUser: "",
-      lat: "",
-      lng: "",
-      radius: "",
-      jumlahLantai: "",
-      kamarPerLantai: ""
+      namaFasil: defaultFasil ? defaultFasil.nama : "",
+      idUser: defaultFasil ? String(defaultFasil.idUser) : "",
+      lat: "-0.914400",
+      lng: "100.460800",
+      radius: "150",
+      jumlahLantai: "3",
+      kamarPerLantai: "4"
     });
     setShowModalGedung(true);
   };
@@ -466,7 +467,7 @@ export default function MasterDataPage() {
             margin: "0 0 4px 0"
           }}
         >
-          Master Data Asrama
+          Data Gedung Asrama
         </h1>
         <p style={{ fontSize: "14px", color: "#8e8e93", margin: 0 }}>
           Kelola data gedung, penugasan fasilitator pengelola, struktur lantai, dan kamar asrama.
@@ -838,34 +839,15 @@ export default function MasterDataPage() {
       {/* MODAL: Tambah / Edit Gedung */}
       {showModalGedung && (
         <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.35)",
-            backdropFilter: "blur(6px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 100,
-            padding: "20px",
-            fontFamily: fontStack
-          }}
+          className="mynava-modal-overlay"
           onClick={() => setShowModalGedung(false)}
         >
           <div
+            className="mynava-modal-card"
             style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "20px",
-              width: "100%",
               maxWidth: "620px",
-              maxHeight: "90vh",
-              overflowY: "auto",
               padding: "26px",
-              boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-              border: "1px solid rgba(0, 0, 0, 0.05)"
+              fontFamily: fontStack
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -874,15 +856,16 @@ export default function MasterDataPage() {
                 {editingGedung ? "Edit Data Gedung" : "Tambah Gedung Baru"}
               </h3>
               <button
+                type="button"
+                className="mynava-modal-close-btn"
                 onClick={() => setShowModalGedung(false)}
-                style={{ border: "none", background: "none", color: "#8e8e93", cursor: "pointer", padding: "4px" }}
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             </div>
 
             <form onSubmit={handleSaveGedung} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
+              <div className="mobile-stack-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "14px" }}>
                 <div>
                   <label style={{ display: "block", fontSize: "12.5px", fontWeight: "600", color: "#1c1c1e", marginBottom: "4px" }}>
                     Nama Gedung *
@@ -899,52 +882,43 @@ export default function MasterDataPage() {
 
                 <div>
                   <label style={{ display: "block", fontSize: "12.5px", fontWeight: "600", color: "#1c1c1e", marginBottom: "4px" }}>
-                    Fasilitator Pengelola * (Bisa Pilih &gt; 1)
+                    Fasilitator Pengelola *
                   </label>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", padding: "8px 10px", borderRadius: "10px", border: "1px solid #e5e5ea", backgroundColor: "#ffffff", minHeight: "38px", maxHeight: "110px", overflowY: "auto", boxSizing: "border-box" }}>
-                    {fasilOptions.length === 0 ? (
-                      <span style={{ fontSize: "12px", color: "#8e8e93", fontWeight: "400" }}>Memuat daftar fasil...</span>
-                    ) : (
-                      fasilOptions.map((f) => {
-                        const isSelected = selectedFasils.includes(f.nama);
-                        return (
-                          <button
-                            key={f.idUser}
-                            type="button"
-                            onClick={() => {
-                              if (isSelected) {
-                                setSelectedFasils(selectedFasils.filter((name) => name !== f.nama));
-                              } else {
-                                setSelectedFasils([...selectedFasils, f.nama]);
-                              }
-                            }}
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "4px",
-                              padding: "4px 9px",
-                              borderRadius: "7px",
-                              fontSize: "12px",
-                              fontWeight: "400",
-                              cursor: "pointer",
-                              border: isSelected ? "1px solid #007aff" : "1px solid #e5e5ea",
-                              backgroundColor: isSelected ? "#007aff" : "#f2f2f7",
-                              color: isSelected ? "#ffffff" : "#1c1c1e",
-                              transition: "all 0.15s ease"
-                            }}
-                          >
-                            {isSelected && <Check size={11} strokeWidth={2.5} />}
-                            <span>{f.nama}</span>
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-                  {selectedFasils.length > 0 && (
-                    <div style={{ fontSize: "11.5px", color: "#007aff", fontWeight: "400", marginTop: "3px" }}>
-                      Fasilitator dipilih: {selectedFasils.join(", ")}
-                    </div>
-                  )}
+                  <select
+                    required
+                    value={formGedung.idUser || ""}
+                    onChange={(e) => {
+                      const selectedId = e.target.value;
+                      const found = fasilOptions.find((f) => String(f.idUser) === selectedId);
+                      setSelectedFasils(found ? [found.nama] : []);
+                      setFormGedung({
+                        ...formGedung,
+                        idUser: selectedId,
+                        namaFasil: found ? found.nama : ""
+                      });
+                    }}
+                    style={{
+                      width: "100%",
+                      padding: "9px 12px",
+                      borderRadius: "10px",
+                      border: "1px solid #e5e5ea",
+                      backgroundColor: "#ffffff",
+                      fontSize: "13px",
+                      fontWeight: "500",
+                      boxSizing: "border-box",
+                      outline: "none",
+                      color: "#1c1c1e",
+                      fontFamily: fontStack,
+                      cursor: "pointer"
+                    }}
+                  >
+                    <option value="">-- Pilih Fasilitator --</option>
+                    {fasilOptions.map((f) => (
+                      <option key={f.idUser} value={String(f.idUser)}>
+                        {f.nama} ({f.role?.toLowerCase() === "fasil" ? "Fasil" : "Admin"})
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
@@ -956,7 +930,7 @@ export default function MasterDataPage() {
                 <p style={{ fontSize: "12px", color: "#8e8e93", margin: "0 0 10px 0", fontWeight: "400" }}>
                   Tentukan jumlah lantai dan kamar agar sistem otomatis membuat kamar untuk gedung ini.
                 </p>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                <div className="mobile-stack-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
                   <div>
                     <label style={{ display: "block", fontSize: "12px", fontWeight: "600", color: "#1c1c1e", marginBottom: "4px" }}>
                       Jumlah Lantai
@@ -1002,7 +976,7 @@ export default function MasterDataPage() {
               </div>
 
               {/* Koordinat & Radius Inputs */}
-              <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1.2fr 1fr", gap: "10px" }}>
+              <div className="mobile-stack-grid" style={{ display: "grid", gridTemplateColumns: "1.2fr 1.2fr 1fr", gap: "10px" }}>
                 <div>
                   <label style={{ display: "block", fontSize: "11px", fontWeight: "600", color: "#8e8e93", marginBottom: "3px" }}>
                     LATITUDE
@@ -1094,32 +1068,15 @@ export default function MasterDataPage() {
       {/* MODAL: Tambah / Edit Kamar */}
       {showModalKamar && (
         <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.35)",
-            backdropFilter: "blur(6px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 100,
-            padding: "20px",
-            fontFamily: fontStack
-          }}
+          className="mynava-modal-overlay"
           onClick={() => setShowModalKamar(false)}
         >
           <div
+            className="mynava-modal-card"
             style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "20px",
-              width: "100%",
               maxWidth: "460px",
               padding: "26px",
-              boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-              border: "1px solid rgba(0, 0, 0, 0.05)"
+              fontFamily: fontStack
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -1128,15 +1085,16 @@ export default function MasterDataPage() {
                 {editingKamar ? "Edit Kamar" : "Tambah Kamar"}
               </h3>
               <button
+                type="button"
+                className="mynava-modal-close-btn"
                 onClick={() => setShowModalKamar(false)}
-                style={{ border: "none", background: "none", color: "#8e8e93", cursor: "pointer", padding: "4px" }}
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             </div>
 
             <form onSubmit={handleSaveKamar} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+              <div className="mobile-stack-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                 <div>
                   <label style={{ display: "block", fontSize: "12.5px", fontWeight: "600", color: "#1c1c1e", marginBottom: "4px" }}>
                     Gedung *

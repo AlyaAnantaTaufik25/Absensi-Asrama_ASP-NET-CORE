@@ -1,90 +1,97 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Search,
   KeyRound,
   Trash2,
   Edit2,
   X,
-  Lock,
   UserCheck,
   ShieldCheck,
   CheckCircle2,
-  ChevronDown
+  Plus,
+  Eye
 } from "lucide-react";
-import { getUsers, updateUser, deleteUser } from "../../services/api";
+import { getUsers, createUser, updateUser, deleteUser, getGedung } from "../../services/api";
 import { showToast } from "../../utils/toast";
 
-export default function AkunPenggunaPage() {
-  const [subTab, setSubTab] = useState("akun"); // "akun" | "hak-akses"
+const DEFAULT_BUILDINGS = [
+  "Asrama Hijau",
+  "Asrama Orange",
+  "Asrama Roesma M. Sjaaf",
+  "Asrama Menpera",
+  "Asrama PUPERA 1",
+  "Asrama Rusunawa",
+  "Asrama RPX"
+];
+
+export default function AkunPenggunaPage({ initialSubTab }) {
+  const [subTab, setSubTab] = useState(initialSubTab || "akun"); // "akun" | "fasil" | "hak-akses"
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("Semua Role");
+  const [gedungFilter, setGedungFilter] = useState("Semua Gedung");
   const [statusFilter, setStatusFilter] = useState("Semua Status");
 
   const [accounts, setAccounts] = useState([]);
   const [accessUsers, setAccessUsers] = useState([]);
+  const [buildingsList, setBuildingsList] = useState(DEFAULT_BUILDINGS);
   const [isLoading, setIsLoading] = useState(true);
   const [toastMessage, setToastMessage] = useState("");
 
-  const buildingsList = [
-    "Asrama Hijau",
-    "Asrama Orange",
-    "Asrama Roesma M. Sjaaf",
-    "Asrama Menpera",
-    "Asrama PUPERA 1",
-    "Asrama Rusunawa",
-    "Asrama RPX"
-  ];
-
-  // Edit Modal State
-  const [showEditModal, setShowEditModal] = useState(false);
-  const [editForm, setEditForm] = useState({
-    id: null,
+  // Modal Tambah / Edit Akun & Fasil
+  const [showFormModal, setShowFormModal] = useState(false);
+  const [editingUserId, setEditingUserId] = useState(null);
+  const [selectedDetail, setSelectedDetail] = useState(null);
+  const [userForm, setUserForm] = useState({
     nama: "",
+    nim: "",
     email: "",
-    role: "Mahasiswa",
+    role: "Fasil",
+    gedung: "Asrama Hijau",
+    jenisKelamin: "Laki-laki",
+    asal: "Padang",
     password: ""
   });
 
-  const loadBackendUsers = async () => {
+  const loadBackendUsers = useCallback(async () => {
     setIsLoading(true);
     try {
-      const dbUsers = await getUsers();
-      if (Array.isArray(dbUsers)) {
-        setAccounts(
-          dbUsers.map((u, idx) => {
-            const rawRole = (u.role || "").trim().toLowerCase();
-            let roleFormatted = "Mahasiswa";
-            if (rawRole === "admin") roleFormatted = "Admin";
-            else if (rawRole === "fasil") roleFormatted = "Fasil";
-            else roleFormatted = "Mahasiswa";
+      const [dbUsers, dbGedung] = await Promise.all([getUsers(), getGedung()]);
+      if (Array.isArray(dbGedung) && dbGedung.length > 0) {
+        const names = dbGedung.map((g) => g.namaGedung).filter(Boolean);
+        if (names.length > 0) setBuildingsList(names);
+      }
 
-            return {
-              id: u.idUser || idx + 1,
-              nama: u.nama,
-              email: u.email,
-              role: roleFormatted,
-              status: "Aktif"
-            };
-          })
-        );
+      if (Array.isArray(dbUsers)) {
+        const mapped = dbUsers.map((u, idx) => {
+          const rawRole = (u.role || "").trim().toLowerCase();
+          let roleFormatted = "Mahasiswa";
+          if (rawRole === "admin") roleFormatted = "Admin";
+          else if (rawRole === "fasil") roleFormatted = "Fasil";
+
+          return {
+            id: u.idUser || idx + 1,
+            nama: u.nama,
+            nim: u.nim || (rawRole === "fasil" ? `FASIL-${idx + 1}` : "-"),
+            email: u.email,
+            role: roleFormatted,
+            gedung: u.nomorKamar || (rawRole === "fasil" ? "Asrama Hijau" : "-"),
+            jenisKelamin: u.jenisKelamin || "-",
+            asal: u.asal || "-",
+            status: "Aktif"
+          };
+        });
+        setAccounts(mapped);
 
         setAccessUsers(
-          dbUsers.map((u, idx) => {
-            const rawRole = (u.role || "").trim().toLowerCase();
-            let formatted = "Mahasiswa";
-            if (rawRole === "admin") formatted = "Admin";
-            else if (rawRole === "fasil") formatted = "Fasil";
-            else formatted = "Mahasiswa";
-
-            return {
-              id: u.idUser || idx + 1,
-              name: u.nama,
-              email: u.email,
-              currentRole: formatted,
-              newRole: formatted,
-              assignedBuilding: rawRole === "fasil" ? (u.nomorKamar || "Asrama Hijau") : "Tidak diperlukan"
-            };
-          })
+          mapped.map((u) => ({
+            id: u.id,
+            name: u.nama,
+            email: u.email,
+            currentRole: u.role,
+            newRole: u.role,
+            currentBuilding: u.role === "Fasil" ? (u.gedung !== "-" ? u.gedung : "Asrama Hijau") : "Tidak diperlukan",
+            assignedBuilding: u.role === "Fasil" ? (u.gedung !== "-" ? u.gedung : "Asrama Hijau") : "Tidak diperlukan"
+          }))
         );
       }
     } catch (err) {
@@ -92,46 +99,110 @@ export default function AkunPenggunaPage() {
     } finally {
       setIsLoading(false);
     }
-  };
-
-  useEffect(() => {
-    loadBackendUsers();
   }, []);
 
-  const handleOpenEdit = (acc) => {
-    setEditForm({
-      id: acc.id,
-      nama: acc.nama,
-      email: acc.email,
-      role: acc.role,
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadBackendUsers();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadBackendUsers]);
+
+  const handleOpenTambah = (defaultRole = "Fasil") => {
+    setEditingUserId(null);
+    setUserForm({
+      nama: "",
+      nim: "",
+      email: "",
+      role: defaultRole,
+      gedung: buildingsList[0] || "Asrama Hijau",
+      jenisKelamin: "Laki-laki",
+      asal: "Padang",
       password: ""
     });
-    setShowEditModal(true);
+    setShowFormModal(true);
   };
 
-  const handleSaveEdit = async (e) => {
-    e.preventDefault();
-    try {
-      const payload = {
-        nama: editForm.nama.trim(),
-        email: editForm.email.trim(),
-        role: editForm.role.toLowerCase() === "mahasiswa" ? "penghuni" : editForm.role.toLowerCase()
-      };
-      if (editForm.password.trim()) {
-        if (editForm.password.trim().length < 6) {
-          showToast("Kata sandi baru minimal 6 karakter.", "warning");
-          return;
-        }
-        payload.password = editForm.password.trim();
-      }
+  const handleOpenEdit = (acc) => {
+    setEditingUserId(acc.id);
+    setUserForm({
+      nama: acc.nama || "",
+      nim: acc.nim && acc.nim !== "-" ? acc.nim : "",
+      email: acc.email || "",
+      role: acc.role || "Mahasiswa",
+      gedung: acc.gedung && acc.gedung !== "-" ? acc.gedung : buildingsList[0] || "Asrama Hijau",
+      jenisKelamin: acc.jenisKelamin && acc.jenisKelamin !== "-" ? acc.jenisKelamin : "Laki-laki",
+      asal: acc.asal && acc.asal !== "-" ? acc.asal : "Padang",
+      password: ""
+    });
+    setShowFormModal(true);
+  };
 
-      const res = await updateUser(editForm.id, payload);
+  const handleSaveUser = async (e) => {
+    e.preventDefault();
+    if (!userForm.nama.trim() || !userForm.email.trim()) {
+      showToast("Nama dan email wajib diisi.", "warning");
+      return;
+    }
+
+    const backendRole =
+      userForm.role.toLowerCase() === "mahasiswa"
+        ? "penghuni"
+        : userForm.role.toLowerCase();
+
+    const payload = {
+      nama: userForm.nama.trim(),
+      email: userForm.email.trim(),
+      role: backendRole,
+      jenisKelamin: userForm.jenisKelamin,
+      asal: userForm.asal || "Padang"
+    };
+
+    if (backendRole === "fasil" || userForm.gedung) {
+      payload.nomorKamar = userForm.gedung;
+    }
+
+    if (userForm.nim.trim()) {
+      payload.nim = userForm.nim.trim();
+    } else if (!editingUserId) {
+      payload.nim =
+        backendRole === "fasil"
+          ? `FASIL-${Date.now().toString().slice(-4)}`
+          : backendRole === "admin"
+          ? `ADM-${Date.now().toString().slice(-4)}`
+          : `MHS-${Date.now().toString().slice(-6)}`;
+    }
+
+    if (userForm.password.trim()) {
+      if (userForm.password.trim().length < 6) {
+        showToast("Kata sandi minimal 6 karakter.", "warning");
+        return;
+      }
+      payload.password = userForm.password.trim();
+    } else if (!editingUserId) {
+      payload.password = "asrama123";
+    }
+
+    try {
+      const res = editingUserId
+        ? await updateUser(editingUserId, payload)
+        : await createUser(payload);
+
       if (res.ok) {
-        showToast("Akun dan peran pengguna berhasil diperbarui!", "success");
-        setShowEditModal(false);
+        showToast(
+          editingUserId
+            ? "Data akun & pengguna berhasil diperbarui!"
+            : "Akun baru berhasil ditambahkan!",
+          "success"
+        );
+        setShowFormModal(false);
+        setEditingUserId(null);
         await loadBackendUsers();
       } else {
-        showToast("Gagal memperbarui akun: " + (res.data?.message || "Terjadi kesalahan."), "error");
+        showToast(
+          "Gagal menyimpan akun: " + (res.data?.message || "Terjadi kesalahan."),
+          "error"
+        );
       }
     } catch (err) {
       showToast("Error: " + err.message, "error");
@@ -156,55 +227,77 @@ export default function AkunPenggunaPage() {
   // Hak Akses Handlers
   const handleRoleChange = (id, newRole) => {
     setAccessUsers((prev) =>
-      prev.map((user) => {
-        if (user.id === id) {
+      prev.map((u) => {
+        if (u.id === id) {
           return {
-            ...user,
+            ...u,
             newRole,
             assignedBuilding:
               newRole === "Fasil"
-                ? user.assignedBuilding === "Tidak diperlukan"
-                  ? "Asrama Hijau"
-                  : user.assignedBuilding
+                ? u.assignedBuilding === "Tidak diperlukan"
+                  ? buildingsList[0] || "Asrama Hijau"
+                  : u.assignedBuilding
                 : "Tidak diperlukan"
           };
         }
-        return user;
+        return u;
       })
     );
   };
 
   const handleBuildingChange = (id, assignedBuilding) => {
     setAccessUsers((prev) =>
-      prev.map((user) => (user.id === id ? { ...user, assignedBuilding } : user))
+      prev.map((u) => (u.id === id ? { ...u, assignedBuilding } : u))
     );
   };
 
   const handleSaveAccess = async () => {
     try {
-      const changed = accessUsers.filter((u) => u.currentRole !== u.newRole);
+      const changed = accessUsers.filter(
+        (u) => u.currentRole !== u.newRole || u.currentBuilding !== u.assignedBuilding
+      );
       for (const u of changed) {
-        const backendRole = u.newRole.toLowerCase() === "mahasiswa" ? "penghuni" : u.newRole.toLowerCase();
-        await updateUser(u.id, { role: backendRole });
+        const backendRole =
+          u.newRole.toLowerCase() === "mahasiswa" ? "penghuni" : u.newRole.toLowerCase();
+        const updatePayload = { role: backendRole };
+        if (backendRole === "fasil") {
+          updatePayload.nomorKamar = u.assignedBuilding;
+        }
+        await updateUser(u.id, updatePayload);
       }
-      setToastMessage("Perubahan hak akses berhasil disimpan!");
+      setToastMessage("Perubahan hak akses & penugasan fasil berhasil disimpan!");
       setTimeout(() => setToastMessage(""), 3500);
-      setAccessUsers((prev) => prev.map((u) => ({ ...u, currentRole: u.newRole })));
       await loadBackendUsers();
-    } catch (e) {
+    } catch (err) {
+      console.warn(err);
       setToastMessage("Gagal menyimpan perubahan hak akses.");
     }
   };
 
-  const hasAccessChanges = accessUsers.some((u) => u.currentRole !== u.newRole);
+  const hasAccessChanges = accessUsers.some(
+    (u) => u.currentRole !== u.newRole || u.currentBuilding !== u.assignedBuilding
+  );
 
   const filteredAccounts = accounts.filter((acc) => {
+    const q = searchQuery.toLowerCase();
     const matchSearch =
-      acc.nama.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      acc.email.toLowerCase().includes(searchQuery.toLowerCase());
+      acc.nama.toLowerCase().includes(q) ||
+      acc.email.toLowerCase().includes(q) ||
+      (acc.nim || "").toLowerCase().includes(q);
     const matchRole = roleFilter === "Semua Role" || acc.role === roleFilter;
     const matchStatus = statusFilter === "Semua Status" || acc.status === statusFilter;
     return matchSearch && matchRole && matchStatus;
+  });
+
+  const fasilList = accounts.filter((acc) => {
+    if (acc.role !== "Fasil") return false;
+    const q = searchQuery.toLowerCase();
+    const matchSearch =
+      acc.nama.toLowerCase().includes(q) ||
+      acc.email.toLowerCase().includes(q) ||
+      (acc.nim || "").toLowerCase().includes(q);
+    const matchGedung = gedungFilter === "Semua Gedung" || acc.gedung === gedungFilter;
+    return matchSearch && matchGedung;
   });
 
   const filteredAccessUsers = accessUsers.filter(
@@ -219,77 +312,140 @@ export default function AkunPenggunaPage() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "24px", fontFamily: fontStack }}>
       {/* 1. Header & Segmented Sub-Tab Switcher */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "16px" }}>
-        <h1
-          style={{
-            fontSize: "26px",
-            fontWeight: "700",
-            color: "#1c1c1e",
-            letterSpacing: "-0.5px",
-            margin: 0
-          }}
-        >
-          Akun Pengguna & Hak Akses
-        </h1>
-
-        {/* Sub-tab Switcher: Satukan Akun Pengguna & Hak Akses */}
-        <div
-          style={{
-            display: "inline-flex",
-            backgroundColor: "#e5e5ea",
-            padding: "3px",
-            borderRadius: "12px",
-            gap: "2px"
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setSubTab("akun")}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: "14px"
+        }}
+      >
+        <div>
+          <h1
             style={{
-              padding: "7px 18px",
-              borderRadius: "10px",
-              fontSize: "13px",
-              fontWeight: "600",
-              border: "none",
-              cursor: "pointer",
-              backgroundColor: subTab === "akun" ? "#ffffff" : "transparent",
-              color: subTab === "akun" ? "#1c1c1e" : "#636366",
-              boxShadow: subTab === "akun" ? "0 2px 6px rgba(0,0,0,0.06)" : "none",
-              transition: "all 0.15s ease",
-              fontFamily: fontStack,
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px"
+              fontSize: "24px",
+              fontWeight: "700",
+              color: "#1c1c1e",
+              letterSpacing: "-0.5px",
+              margin: "0 0 4px 0"
             }}
           >
-            <KeyRound size={14} />
-            <span>Daftar Akun</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSubTab("hak-akses")}
-            style={{
-              padding: "7px 18px",
-              borderRadius: "10px",
-              fontSize: "13px",
-              fontWeight: "600",
-              border: "none",
-              cursor: "pointer",
-              backgroundColor: subTab === "hak-akses" ? "#ffffff" : "transparent",
-              color: subTab === "hak-akses" ? "#1c1c1e" : "#636366",
-              boxShadow: subTab === "hak-akses" ? "0 2px 6px rgba(0,0,0,0.06)" : "none",
-              transition: "all 0.15s ease",
-              fontFamily: fontStack,
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px"
-            }}
-          >
-            <ShieldCheck size={14} />
-            <span>Hak Akses & Peran</span>
-          </button>
+            Akun Pengguna & Data Fasilitator
+          </h1>
+          <p style={{ fontSize: "13.5px", color: "#8e8e93", margin: 0 }}>
+            Kelola seluruh akun pengguna, data fasilitator binaan, dan hak akses dalam satu menu terpadu.
+          </p>
         </div>
+
+        <button
+          type="button"
+          onClick={() => handleOpenTambah(subTab === "fasil" ? "Fasil" : "Fasil")}
+          style={{
+            backgroundColor: "#007aff",
+            border: "none",
+            color: "#ffffff",
+            fontWeight: "600",
+            fontSize: "13px",
+            padding: "10px 18px",
+            borderRadius: "12px",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+            cursor: "pointer",
+            boxShadow: "0 2px 8px rgba(0, 122, 255, 0.28)",
+            fontFamily: fontStack
+          }}
+        >
+          <Plus size={15} />
+          <span>Tambah Fasil / Akun</span>
+        </button>
+      </div>
+
+      {/* Sub-tab Switcher */}
+      <div
+        style={{
+          display: "inline-flex",
+          flexWrap: "wrap",
+          backgroundColor: "#e5e5ea",
+          padding: "3px",
+          borderRadius: "12px",
+          gap: "4px",
+          alignSelf: "flex-start",
+          maxWidth: "100%"
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setSubTab("akun")}
+          style={{
+            padding: "7px 16px",
+            borderRadius: "10px",
+            fontSize: "13px",
+            fontWeight: "600",
+            border: "none",
+            cursor: "pointer",
+            backgroundColor: subTab === "akun" ? "#ffffff" : "transparent",
+            color: subTab === "akun" ? "#1c1c1e" : "#636366",
+            boxShadow: subTab === "akun" ? "0 2px 6px rgba(0,0,0,0.06)" : "none",
+            transition: "all 0.15s ease",
+            fontFamily: fontStack,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px"
+          }}
+        >
+          <KeyRound size={14} />
+          <span>Semua Akun ({accounts.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSubTab("fasil")}
+          style={{
+            padding: "7px 16px",
+            borderRadius: "10px",
+            fontSize: "13px",
+            fontWeight: "600",
+            border: "none",
+            cursor: "pointer",
+            backgroundColor: subTab === "fasil" ? "#ffffff" : "transparent",
+            color: subTab === "fasil" ? "#1c1c1e" : "#636366",
+            boxShadow: subTab === "fasil" ? "0 2px 6px rgba(0,0,0,0.06)" : "none",
+            transition: "all 0.15s ease",
+            fontFamily: fontStack,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px"
+          }}
+        >
+          <UserCheck size={14} />
+          <span>Data Fasilitator ({accounts.filter((a) => a.role === "Fasil").length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSubTab("hak-akses")}
+          style={{
+            padding: "7px 16px",
+            borderRadius: "10px",
+            fontSize: "13px",
+            fontWeight: "600",
+            border: "none",
+            cursor: "pointer",
+            backgroundColor: subTab === "hak-akses" ? "#ffffff" : "transparent",
+            color: subTab === "hak-akses" ? "#1c1c1e" : "#636366",
+            boxShadow: subTab === "hak-akses" ? "0 2px 6px rgba(0,0,0,0.06)" : "none",
+            transition: "all 0.15s ease",
+            fontFamily: fontStack,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px"
+          }}
+        >
+          <ShieldCheck size={14} />
+          <span>Hak Akses & Peran</span>
+        </button>
       </div>
 
       {toastMessage && (
@@ -297,7 +453,7 @@ export default function AkunPenggunaPage() {
           style={{
             backgroundColor: "rgba(52, 199, 89, 0.12)",
             border: "1px solid rgba(52, 199, 89, 0.25)",
-            color: "#34c759",
+            color: "#15803d",
             padding: "12px 18px",
             borderRadius: "12px",
             fontSize: "13.5px",
@@ -322,7 +478,7 @@ export default function AkunPenggunaPage() {
           overflow: "hidden"
         }}
       >
-        {/* SUBTAB 1: DAFTAR AKUN */}
+        {/* SUBTAB 1: SEMUA AKUN */}
         {subTab === "akun" && (
           <div>
             {/* Filters */}
@@ -336,7 +492,7 @@ export default function AkunPenggunaPage() {
                   borderRadius: "12px",
                   border: "1px solid #e5e5ea",
                   padding: "8px 14px",
-                  flex: "1 1 240px"
+                  flex: "1 1 220px"
                 }}
               >
                 <Search size={15} color="#8e8e93" />
@@ -344,13 +500,12 @@ export default function AkunPenggunaPage() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari nama atau email pengguna..."
+                  placeholder="Cari nama, NIM/ID, atau email..."
                   style={{
                     width: "100%",
                     border: "none",
                     background: "transparent",
                     fontSize: "13px",
-                    fontWeight: "400",
                     outline: "none",
                     color: "#1c1c1e",
                     fontFamily: fontStack
@@ -394,7 +549,6 @@ export default function AkunPenggunaPage() {
               >
                 <option value="Semua Status">Semua Status</option>
                 <option value="Aktif">Aktif</option>
-                <option value="Nonaktif">Nonaktif</option>
               </select>
             </div>
 
@@ -403,116 +557,132 @@ export default function AkunPenggunaPage() {
               <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13.5px" }}>
                 <thead>
                   <tr style={{ backgroundColor: "#fafafc", borderBottom: "1px solid #e5e5ea", color: "#8e8e93", fontSize: "11.5px", fontWeight: "600", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                    <th style={{ padding: "16px 20px" }}>Nama Pengguna</th>
-                    <th style={{ padding: "16px 20px" }}>Email Akun</th>
-                    <th style={{ padding: "16px 20px" }}>Role / Peran</th>
+                    <th style={{ padding: "16px 20px" }}>Nama & Email</th>
+                    <th style={{ padding: "16px 20px" }}>NIM / NIP</th>
+                    <th style={{ padding: "16px 20px" }}>Kamar / Binaan</th>
+                    <th style={{ padding: "16px 20px" }}>Role</th>
                     <th style={{ padding: "16px 20px" }}>Status</th>
                     <th style={{ padding: "16px 20px", textAlign: "right" }}>Aksi</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredAccounts.map((acc, index) => {
-                    let roleBg = "rgba(142, 142, 147, 0.12)";
-                    let roleColor = "#8e8e93";
+                  {isLoading ? (
+                    <tr>
+                      <td colSpan={6} style={{ textAlign: "center", padding: "36px", color: "#8e8e93" }}>
+                        Memuat data akun...
+                      </td>
+                    </tr>
+                  ) : filteredAccounts.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} style={{ textAlign: "center", padding: "36px", color: "#8e8e93" }}>
+                        Tidak ada akun yang cocok dengan filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredAccounts.map((acc, index) => {
+                      let roleBg = "rgba(142, 142, 147, 0.12)";
+                      let roleColor = "#8e8e93";
+                      if (acc.role === "Admin") {
+                        roleBg = "rgba(255, 149, 0, 0.12)";
+                        roleColor = "#ff9500";
+                      } else if (acc.role === "Fasil") {
+                        roleBg = "rgba(0, 122, 255, 0.12)";
+                        roleColor = "#007aff";
+                      } else if (acc.role === "Mahasiswa") {
+                        roleBg = "rgba(52, 199, 89, 0.12)";
+                        roleColor = "#34c759";
+                      }
 
-                    if (acc.role === "Admin") {
-                      roleBg = "rgba(255, 149, 0, 0.12)";
-                      roleColor = "#ff9500";
-                    } else if (acc.role === "Fasil") {
-                      roleBg = "rgba(0, 122, 255, 0.12)";
-                      roleColor = "#007aff";
-                    } else if (acc.role === "Mahasiswa") {
-                      roleBg = "rgba(52, 199, 89, 0.12)";
-                      roleColor = "#34c759";
-                    }
-
-                    return (
-                      <tr
-                        key={acc.id}
-                        style={{
-                          borderBottom: index === filteredAccounts.length - 1 ? "none" : "1px solid #f2f2f7",
-                          transition: "background-color 0.1s ease"
-                        }}
-                        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f9f9fb")}
-                        onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-                      >
-                        <td style={{ padding: "14px 20px" }}>
-                          <div style={{ fontWeight: "600", color: "#1c1c1e" }}>{acc.nama}</div>
-                        </td>
-                        <td style={{ padding: "14px 20px", color: "#636366" }}>
-                          {acc.email}
-                        </td>
-                        <td style={{ padding: "14px 20px" }}>
-                          <span
-                            style={{
-                              backgroundColor: roleBg,
-                              color: roleColor,
-                              fontSize: "12px",
-                              fontWeight: "600",
-                              padding: "4px 10px",
-                              borderRadius: "12px",
-                              display: "inline-block"
-                            }}
-                          >
-                            {acc.role}
-                          </span>
-                        </td>
-                        <td style={{ padding: "14px 20px" }}>
-                          <span
-                            style={{
-                              backgroundColor: "rgba(52, 199, 89, 0.12)",
-                              color: "#34c759",
-                              fontSize: "12px",
-                              fontWeight: "600",
-                              padding: "4px 10px",
-                              borderRadius: "12px",
-                              display: "inline-block"
-                            }}
-                          >
-                            {acc.status}
-                          </span>
-                        </td>
-                        <td style={{ padding: "14px 20px", textAlign: "right" }}>
-                          <div style={{ display: "inline-flex", gap: "8px" }}>
-                            <button
+                      return (
+                        <tr
+                          key={acc.id}
+                          style={{
+                            borderBottom: index === filteredAccounts.length - 1 ? "none" : "1px solid #f2f2f7",
+                            transition: "background-color 0.1s ease"
+                          }}
+                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f9f9fb")}
+                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
+                        >
+                          <td style={{ padding: "14px 20px" }}>
+                            <div style={{ fontWeight: "600", color: "#1c1c1e" }}>{acc.nama}</div>
+                            <div style={{ fontSize: "12px", color: "#8e8e93" }}>{acc.email}</div>
+                          </td>
+                          <td style={{ padding: "14px 20px", color: "#475569", fontWeight: "500" }}>
+                            {acc.nim}
+                          </td>
+                          <td style={{ padding: "14px 20px", color: "#1c1c1e", fontWeight: "500" }}>
+                            {acc.gedung}
+                          </td>
+                          <td style={{ padding: "14px 20px" }}>
+                            <span
                               style={{
-                                border: "none",
-                                background: "none",
-                                color: "#007aff",
-                                cursor: "pointer",
-                                padding: "4px",
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "4px",
-                                fontSize: "12.5px",
-                                fontWeight: "600"
+                                backgroundColor: roleBg,
+                                color: roleColor,
+                                fontSize: "12px",
+                                fontWeight: "600",
+                                padding: "4px 10px",
+                                borderRadius: "12px",
+                                display: "inline-block"
                               }}
-                              onClick={() => handleOpenEdit(acc)}
                             >
-                              <Edit2 size={14} /> Edit
-                            </button>
-                            <button
+                              {acc.role}
+                            </span>
+                          </td>
+                          <td style={{ padding: "14px 20px" }}>
+                            <span
                               style={{
-                                border: "none",
-                                background: "none",
-                                color: "#ff3b30",
-                                cursor: "pointer",
-                                padding: "4px",
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "4px",
-                                fontSize: "12.5px",
-                                fontWeight: "600"
+                                backgroundColor: "rgba(52, 199, 89, 0.12)",
+                                color: "#34c759",
+                                fontSize: "12px",
+                                fontWeight: "600",
+                                padding: "4px 10px",
+                                borderRadius: "12px",
+                                display: "inline-block"
                               }}
-                              onClick={() => handleDelete(acc.id, acc.nama)}
                             >
-                              <Trash2 size={14} /> Hapus
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                              {acc.status}
+                            </span>
+                          </td>
+                          <td style={{ padding: "14px 20px", textAlign: "right" }}>
+                            <div style={{ display: "inline-flex", gap: "6px" }}>
+                              <button
+                                type="button"
+                                style={{
+                                  border: "1px solid #e5e5ea",
+                                  backgroundColor: "#f2f2f7",
+                                  color: "#1c1c1e",
+                                  borderRadius: "8px",
+                                  padding: "5px 10px",
+                                  fontSize: "12px",
+                                  fontWeight: "600",
+                                  cursor: "pointer"
+                                }}
+                                onClick={() => setSelectedDetail(acc)}
+                              >
+                                Detail
+                              </button>
+                              <button
+                                type="button"
+                                style={{ border: "none", background: "none", color: "#007aff", cursor: "pointer", padding: "5px" }}
+                                title="Edit Akun"
+                                onClick={() => handleOpenEdit(acc)}
+                              >
+                                <Edit2 size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                style={{ border: "none", background: "none", color: "#ff3b30", cursor: "pointer", padding: "5px" }}
+                                title="Hapus Akun"
+                                onClick={() => handleDelete(acc.id, acc.nama)}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -523,7 +693,163 @@ export default function AkunPenggunaPage() {
           </div>
         )}
 
-        {/* SUBTAB 2: HAK AKSES & PERAN */}
+        {/* SUBTAB 2: DATA FASILITATOR */}
+        {subTab === "fasil" && (
+          <div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", padding: "18px 20px", borderBottom: "1px solid #f2f2f7" }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  backgroundColor: "#f2f2f7",
+                  borderRadius: "12px",
+                  border: "1px solid #e5e5ea",
+                  padding: "8px 14px",
+                  flex: "1 1 220px"
+                }}
+              >
+                <Search size={15} color="#8e8e93" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Cari nama, kode NIP, atau email fasil..."
+                  style={{
+                    width: "100%",
+                    border: "none",
+                    background: "transparent",
+                    fontSize: "13px",
+                    outline: "none",
+                    color: "#1c1c1e",
+                    fontFamily: fontStack
+                  }}
+                />
+              </div>
+
+              <select
+                value={gedungFilter}
+                onChange={(e) => setGedungFilter(e.target.value)}
+                style={{
+                  padding: "8px 12px",
+                  borderRadius: "12px",
+                  border: "1px solid #e5e5ea",
+                  backgroundColor: "#f2f2f7",
+                  fontSize: "13px",
+                  color: "#1c1c1e",
+                  outline: "none",
+                  fontFamily: fontStack
+                }}
+              >
+                <option value="Semua Gedung">Semua Asrama Binaan</option>
+                {buildingsList.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13.5px" }}>
+                <thead>
+                  <tr style={{ backgroundColor: "#fafafc", borderBottom: "1px solid #e5e5ea", color: "#8e8e93", fontSize: "11.5px", fontWeight: "600", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    <th style={{ padding: "16px 20px" }}>Nama Fasilitator</th>
+                    <th style={{ padding: "16px 20px" }}>ID / Kode</th>
+                    <th style={{ padding: "16px 20px" }}>Gedung Binaan</th>
+                    <th style={{ padding: "16px 20px" }}>Status</th>
+                    <th style={{ padding: "16px 20px", textAlign: "right" }}>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {fasilList.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} style={{ textAlign: "center", padding: "36px", color: "#8e8e93" }}>
+                        Belum ada data fasilitator yang cocok.
+                      </td>
+                    </tr>
+                  ) : (
+                    fasilList.map((f, index) => (
+                      <tr
+                        key={f.id}
+                        style={{
+                          borderBottom: index === fasilList.length - 1 ? "none" : "1px solid #f2f2f7",
+                          transition: "background-color 0.1s ease"
+                        }}
+                        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f9f9fb")}
+                        onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
+                      >
+                        <td style={{ padding: "14px 20px" }}>
+                          <div style={{ fontWeight: "600", color: "#1c1c1e" }}>{f.nama}</div>
+                          <div style={{ fontSize: "12px", color: "#8e8e93" }}>{f.email}</div>
+                        </td>
+                        <td style={{ padding: "14px 20px" }}>
+                          <span style={{ fontWeight: "600", color: "#007aff", backgroundColor: "rgba(0, 122, 255, 0.08)", padding: "3px 8px", borderRadius: "6px", fontSize: "12px" }}>
+                            {f.nim}
+                          </span>
+                        </td>
+                        <td style={{ padding: "14px 20px", color: "#1c1c1e", fontWeight: "500" }}>
+                          {f.gedung}
+                        </td>
+                        <td style={{ padding: "14px 20px" }}>
+                          <span style={{ backgroundColor: "rgba(52, 199, 89, 0.12)", color: "#34c759", fontSize: "12px", fontWeight: "600", padding: "4px 10px", borderRadius: "12px" }}>
+                            Aktif
+                          </span>
+                        </td>
+                        <td style={{ padding: "14px 20px", textAlign: "right" }}>
+                          <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDetail(f)}
+                              style={{
+                                backgroundColor: "#f2f2f7",
+                                border: "1px solid #e5e5ea",
+                                color: "#1c1c1e",
+                                fontSize: "12px",
+                                fontWeight: "600",
+                                padding: "5px 10px",
+                                borderRadius: "8px",
+                                cursor: "pointer",
+                                fontFamily: fontStack,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "4px"
+                              }}
+                            >
+                              <Eye size={13} /> Detail
+                            </button>
+                            <button
+                              type="button"
+                              style={{ border: "none", background: "none", color: "#007aff", cursor: "pointer", padding: "5px" }}
+                              title="Edit Fasilitator"
+                              onClick={() => handleOpenEdit(f)}
+                            >
+                              <Edit2 size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              style={{ border: "none", background: "none", color: "#ff3b30", cursor: "pointer", padding: "5px" }}
+                              title="Hapus Fasilitator"
+                              onClick={() => handleDelete(f.id, f.nama)}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div style={{ padding: "14px 20px", borderTop: "1px solid #f2f2f7", fontSize: "13px", color: "#8e8e93" }}>
+              {fasilList.length} fasilitator terdaftar
+            </div>
+          </div>
+        )}
+
+        {/* SUBTAB 3: HAK AKSES & PERAN */}
         {subTab === "hak-akses" && (
           <div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "18px 20px", borderBottom: "1px solid #f2f2f7", flexWrap: "wrap", gap: "12px" }}>
@@ -537,7 +863,7 @@ export default function AkunPenggunaPage() {
                   border: "1px solid #e5e5ea",
                   padding: "8px 14px",
                   maxWidth: "320px",
-                  flex: 1
+                  flex: "1 1 200px"
                 }}
               >
                 <Search size={15} color="#8e8e93" />
@@ -551,7 +877,6 @@ export default function AkunPenggunaPage() {
                     border: "none",
                     background: "transparent",
                     fontSize: "13px",
-                    fontWeight: "400",
                     outline: "none",
                     color: "#1c1c1e",
                     fontFamily: fontStack
@@ -640,7 +965,6 @@ export default function AkunPenggunaPage() {
                             border: "1px solid #e5e5ea",
                             backgroundColor: "#f2f2f7",
                             fontSize: "13px",
-                            fontWeight: "400",
                             color: "#1c1c1e",
                             outline: "none",
                             fontFamily: fontStack,
@@ -663,7 +987,6 @@ export default function AkunPenggunaPage() {
                               border: "1px solid #e5e5ea",
                               backgroundColor: "#f2f2f7",
                               fontSize: "13px",
-                              fontWeight: "400",
                               color: "#1c1c1e",
                               outline: "none",
                               fontFamily: fontStack,
@@ -686,7 +1009,7 @@ export default function AkunPenggunaPage() {
               </table>
             </div>
 
-            <div style={{ padding: "14px 20px", borderTop: "1px solid #f2f2f7", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div style={{ padding: "14px 20px", borderTop: "1px solid #f2f2f7", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
               <div style={{ fontSize: "13px", color: "#8e8e93" }}>
                 Total <strong style={{ color: "#1c1c1e" }}>{filteredAccessUsers.length}</strong> pengguna
               </div>
@@ -714,109 +1037,138 @@ export default function AkunPenggunaPage() {
         )}
       </div>
 
-      {/* Edit User Modal */}
-      {showEditModal && (
+      {/* Modal Tambah / Edit Akun & Fasilitator */}
+      {showFormModal && (
         <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.35)",
-            backdropFilter: "blur(6px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 100,
-            padding: "20px",
-            fontFamily: fontStack
-          }}
-          onClick={() => setShowEditModal(false)}
+          className="mynava-modal-overlay"
+          onClick={() => setShowFormModal(false)}
         >
           <div
+            className="mynava-modal-card"
             style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "20px",
-              width: "100%",
-              maxWidth: "480px",
+              maxWidth: "500px",
               padding: "26px",
-              boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-              border: "1px solid rgba(0, 0, 0, 0.05)"
+              fontFamily: fontStack
             }}
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px" }}>
               <h3 style={{ fontSize: "18px", fontWeight: "700", color: "#1c1c1e", margin: 0 }}>
-                Edit Akun Pengguna
+                {editingUserId ? "Edit Akun & Fasilitator" : "Tambah Akun / Fasilitator"}
               </h3>
               <button
-                onClick={() => setShowEditModal(false)}
-                style={{ border: "none", background: "none", cursor: "pointer", color: "#8e8e93", padding: "4px" }}
+                type="button"
+                className="mynava-modal-close-btn"
+                onClick={() => setShowFormModal(false)}
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             </div>
 
-            <form onSubmit={handleSaveEdit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-              <div>
-                <label style={{ display: "block", fontSize: "12.5px", fontWeight: "600", color: "#1c1c1e", marginBottom: "4px" }}>
-                  Nama Lengkap
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editForm.nama}
-                  onChange={(e) => setEditForm({ ...editForm, nama: e.target.value })}
-                  style={{ width: "100%", padding: "9px 12px", borderRadius: "10px", border: "1px solid #e5e5ea", backgroundColor: "#ffffff", fontSize: "13px", fontWeight: "400", outline: "none", color: "#1c1c1e", boxSizing: "border-box" }}
-                />
+            <form onSubmit={handleSaveUser} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              <div className="mobile-stack-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                <div>
+                  <label style={{ display: "block", fontSize: "12.5px", fontWeight: "600", color: "#1c1c1e", marginBottom: "4px" }}>
+                    Nama Lengkap *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={userForm.nama}
+                    onChange={(e) => setUserForm({ ...userForm, nama: e.target.value })}
+                    placeholder="Contoh: Kak Alif Rahman"
+                    style={{ width: "100%", padding: "9px 12px", borderRadius: "10px", border: "1px solid #e5e5ea", backgroundColor: "#ffffff", fontSize: "13px", outline: "none", color: "#1c1c1e", boxSizing: "border-box" }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: "block", fontSize: "12.5px", fontWeight: "600", color: "#1c1c1e", marginBottom: "4px" }}>
+                    NIM / Kode NIP
+                  </label>
+                  <input
+                    type="text"
+                    value={userForm.nim}
+                    onChange={(e) => setUserForm({ ...userForm, nim: e.target.value })}
+                    placeholder="Otomatis jika kosong"
+                    style={{ width: "100%", padding: "9px 12px", borderRadius: "10px", border: "1px solid #e5e5ea", backgroundColor: "#ffffff", fontSize: "13px", outline: "none", color: "#1c1c1e", boxSizing: "border-box" }}
+                  />
+                </div>
               </div>
 
               <div>
                 <label style={{ display: "block", fontSize: "12.5px", fontWeight: "600", color: "#1c1c1e", marginBottom: "4px" }}>
-                  Email Akun
+                  Email Akun *
                 </label>
                 <input
                   type="email"
                   required
-                  value={editForm.email}
-                  onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
-                  style={{ width: "100%", padding: "9px 12px", borderRadius: "10px", border: "1px solid #e5e5ea", backgroundColor: "#ffffff", fontSize: "13px", fontWeight: "400", outline: "none", color: "#1c1c1e", boxSizing: "border-box" }}
+                  value={userForm.email}
+                  onChange={(e) => setUserForm({ ...userForm, email: e.target.value })}
+                  placeholder="fasil@demo.com"
+                  style={{ width: "100%", padding: "9px 12px", borderRadius: "10px", border: "1px solid #e5e5ea", backgroundColor: "#ffffff", fontSize: "13px", outline: "none", color: "#1c1c1e", boxSizing: "border-box" }}
                 />
               </div>
 
-              <div>
-                <label style={{ display: "block", fontSize: "12.5px", fontWeight: "600", color: "#1c1c1e", marginBottom: "4px" }}>
-                  Role / Peran
-                </label>
-                <select
-                  value={editForm.role}
-                  onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
-                  style={{ width: "100%", padding: "9px 12px", borderRadius: "10px", border: "1px solid #e5e5ea", backgroundColor: "#ffffff", fontSize: "13px", fontWeight: "400", outline: "none", color: "#1c1c1e", boxSizing: "border-box", cursor: "pointer" }}
-                >
-                  <option value="Mahasiswa">Mahasiswa</option>
-                  <option value="Fasil">Fasilitator</option>
-                  <option value="Admin">Administrator</option>
-                </select>
+              <div className="mobile-stack-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                <div>
+                  <label style={{ display: "block", fontSize: "12.5px", fontWeight: "600", color: "#1c1c1e", marginBottom: "4px" }}>
+                    Role / Peran *
+                  </label>
+                  <select
+                    value={userForm.role}
+                    onChange={(e) => setUserForm({ ...userForm, role: e.target.value })}
+                    style={{ width: "100%", padding: "9px 12px", borderRadius: "10px", border: "1px solid #e5e5ea", backgroundColor: "#ffffff", fontSize: "13px", outline: "none", color: "#1c1c1e", boxSizing: "border-box", cursor: "pointer" }}
+                  >
+                    <option value="Fasil">Fasilitator</option>
+                    <option value="Mahasiswa">Mahasiswa</option>
+                    <option value="Admin">Administrator</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: "block", fontSize: "12.5px", fontWeight: "600", color: "#1c1c1e", marginBottom: "4px" }}>
+                    {userForm.role === "Fasil" ? "Gedung Binaan" : "Kamar / Unit"}
+                  </label>
+                  {userForm.role === "Fasil" ? (
+                    <select
+                      value={userForm.gedung}
+                      onChange={(e) => setUserForm({ ...userForm, gedung: e.target.value })}
+                      style={{ width: "100%", padding: "9px 12px", borderRadius: "10px", border: "1px solid #e5e5ea", backgroundColor: "#ffffff", fontSize: "13px", outline: "none", color: "#1c1c1e", boxSizing: "border-box", cursor: "pointer" }}
+                    >
+                      {buildingsList.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      value={userForm.gedung}
+                      onChange={(e) => setUserForm({ ...userForm, gedung: e.target.value })}
+                      placeholder="Contoh: HJ-302"
+                      style={{ width: "100%", padding: "9px 12px", borderRadius: "10px", border: "1px solid #e5e5ea", backgroundColor: "#ffffff", fontSize: "13px", outline: "none", color: "#1c1c1e", boxSizing: "border-box" }}
+                    />
+                  )}
+                </div>
               </div>
 
               <div>
                 <label style={{ display: "block", fontSize: "12.5px", fontWeight: "600", color: "#1c1c1e", marginBottom: "4px" }}>
-                  Reset Kata Sandi (Opsional)
+                  {editingUserId ? "Reset Kata Sandi (Opsional)" : "Kata Sandi *"}
                 </label>
                 <input
                   type="password"
-                  placeholder="Kosongkan jika tidak ingin mengubah kata sandi"
-                  value={editForm.password}
-                  onChange={(e) => setEditForm({ ...editForm, password: e.target.value })}
-                  style={{ width: "100%", padding: "9px 12px", borderRadius: "10px", border: "1px solid #e5e5ea", backgroundColor: "#ffffff", fontSize: "13px", fontWeight: "400", outline: "none", color: "#1c1c1e", boxSizing: "border-box" }}
+                  placeholder={editingUserId ? "Kosongkan jika tidak ingin mengubah kata sandi" : "Default 'asrama123' jika kosong"}
+                  value={userForm.password}
+                  onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
+                  style={{ width: "100%", padding: "9px 12px", borderRadius: "10px", border: "1px solid #e5e5ea", backgroundColor: "#ffffff", fontSize: "13px", outline: "none", color: "#1c1c1e", boxSizing: "border-box" }}
                 />
               </div>
 
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "12px" }}>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "8px" }}>
                 <button
                   type="button"
-                  onClick={() => setShowEditModal(false)}
+                  onClick={() => setShowFormModal(false)}
                   style={{ padding: "9px 18px", borderRadius: "10px", border: "none", backgroundColor: "#f2f2f7", color: "#8e8e93", cursor: "pointer", fontSize: "13px", fontWeight: "600", fontFamily: fontStack }}
                 >
                   Batal
@@ -825,10 +1177,65 @@ export default function AkunPenggunaPage() {
                   type="submit"
                   style={{ padding: "9px 22px", borderRadius: "10px", border: "none", backgroundColor: "#007aff", color: "#ffffff", cursor: "pointer", fontSize: "13px", fontWeight: "600", fontFamily: fontStack, boxShadow: "0 2px 8px rgba(0, 122, 255, 0.3)" }}
                 >
-                  Simpan Perubahan
+                  {editingUserId ? "Simpan Perubahan" : "Tambahkan Akun"}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Detail Akun / Fasilitator */}
+      {selectedDetail && (
+        <div
+          className="mynava-modal-overlay"
+          onClick={() => setSelectedDetail(null)}
+        >
+          <div
+            className="mynava-modal-card"
+            style={{
+              maxWidth: "420px",
+              padding: "26px",
+              fontFamily: fontStack
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px" }}>
+              <div style={{ fontSize: "17px", fontWeight: "700", color: "#1c1c1e" }}>
+                Detail {selectedDetail.role}
+              </div>
+              <button
+                type="button"
+                className="mynava-modal-close-btn"
+                onClick={() => setSelectedDetail(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "13.5px" }}>
+              <div style={{ backgroundColor: "#f2f2f7", padding: "12px 14px", borderRadius: "12px" }}>
+                <div style={{ fontSize: "11px", color: "#8e8e93", fontWeight: "600", textTransform: "uppercase" }}>Nama Lengkap</div>
+                <div style={{ fontWeight: "700", color: "#1c1c1e", marginTop: "2px" }}>{selectedDetail.nama}</div>
+              </div>
+              <div className="mobile-stack-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                <div style={{ backgroundColor: "#f2f2f7", padding: "10px 12px", borderRadius: "10px" }}>
+                  <div style={{ fontSize: "11px", color: "#8e8e93", fontWeight: "600" }}>NIM / ID</div>
+                  <div style={{ fontWeight: "600", color: "#007aff", marginTop: "2px" }}>{selectedDetail.nim}</div>
+                </div>
+                <div style={{ backgroundColor: "#f2f2f7", padding: "10px 12px", borderRadius: "10px" }}>
+                  <div style={{ fontSize: "11px", color: "#8e8e93", fontWeight: "600" }}>ROLE</div>
+                  <div style={{ fontWeight: "600", color: "#34c759", marginTop: "2px" }}>{selectedDetail.role}</div>
+                </div>
+              </div>
+              <div style={{ backgroundColor: "#f2f2f7", padding: "10px 12px", borderRadius: "10px" }}>
+                <div style={{ fontSize: "11px", color: "#8e8e93", fontWeight: "600" }}>EMAIL</div>
+                <div style={{ color: "#1c1c1e", marginTop: "2px" }}>{selectedDetail.email}</div>
+              </div>
+              <div style={{ backgroundColor: "#f2f2f7", padding: "10px 12px", borderRadius: "10px" }}>
+                <div style={{ fontSize: "11px", color: "#8e8e93", fontWeight: "600" }}>GEDUNG / KAMAR</div>
+                <div style={{ color: "#1c1c1e", fontWeight: "600", marginTop: "2px" }}>{selectedDetail.gedung}</div>
+              </div>
+            </div>
           </div>
         </div>
       )}

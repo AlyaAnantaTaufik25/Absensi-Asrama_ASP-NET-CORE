@@ -15,8 +15,10 @@ import {
 } from "lucide-react";
 import { getEvents, createEvent, updateEvent, deleteEvent } from "../../services/api";
 import { showToast as globalToast } from "../../utils/toast";
+import { getTodayLocalISO, isPastDateISO, isPastTimeForDate } from "../../utils/dateUtils";
 
 export default function EventAcaraPage() {
+  const todayLocal = getTodayLocalISO();
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -30,8 +32,8 @@ export default function EventAcaraPage() {
     judul: "",
     kategori: "Keagamaan",
     lokasi: "",
-    tanggal: new Date().toISOString().split("T")[0],
-    waktu: "19:30 WIB",
+    tanggal: todayLocal,
+    waktu: "19:30",
     deskripsi: "",
     penyelenggara: "Fasilitator Asrama",
     status: "Akan Datang"
@@ -76,8 +78,8 @@ export default function EventAcaraPage() {
       judul: "",
       kategori: "Keagamaan",
       lokasi: "",
-      tanggal: new Date().toISOString().split("T")[0],
-      waktu: "19:30 WIB",
+      tanggal: getTodayLocalISO(),
+      waktu: "21:30",
       deskripsi: "",
       penyelenggara: "Fasilitator Asrama",
       status: "Akan Datang"
@@ -87,12 +89,13 @@ export default function EventAcaraPage() {
 
   const handleOpenEditModal = (evt) => {
     setEditingEvent(evt);
+    const extractedTime = (evt.waktu || "").match(/\d{2}:\d{2}/)?.[0] || "19:30";
     setFormData({
       judul: evt.judul || "",
       kategori: evt.kategori || "Keagamaan",
       lokasi: evt.lokasi || "",
-      tanggal: evt.tanggal || new Date().toISOString().split("T")[0],
-      waktu: evt.waktu || "19:30 WIB",
+      tanggal: evt.tanggal || getTodayLocalISO(),
+      waktu: extractedTime,
       deskripsi: evt.deskripsi || "",
       penyelenggara: evt.penyelenggara || "Fasilitator Asrama",
       status: evt.status || "Akan Datang"
@@ -107,19 +110,29 @@ export default function EventAcaraPage() {
       return;
     }
 
-    // Validasi: tanggal tidak boleh di masa lampau
-    const today = new Date().toISOString().split("T")[0];
-    if (formData.tanggal < today) {
-      globalToast("Tanggal tidak boleh di masa lampau!", "warning");
+    // Validasi: tanggal dan jam tidak boleh sudah berlalu
+    if (isPastDateISO(formData.tanggal)) {
+      globalToast("Tanggal tidak boleh sebelum hari ini!", "warning");
       return;
     }
 
+    const timeVal = (formData.waktu || "").match(/\d{2}:\d{2}/)?.[0] || "";
+    if (timeVal && isPastTimeForDate(formData.tanggal, timeVal)) {
+      globalToast("Jam acara yang dipilih sudah berlalu untuk tanggal tersebut!", "warning");
+      return;
+    }
+
+    const payload = {
+      ...formData,
+      waktu: timeVal ? `${timeVal} WIB` : formData.waktu
+    };
+
     try {
       if (editingEvent) {
-        await updateEvent(editingEvent.idEvent, formData);
+        await updateEvent(editingEvent.idEvent, payload);
         globalToast("Kegiatan berhasil diperbarui!", "success");
       } else {
-        await createEvent(formData);
+        await createEvent(payload);
         globalToast("Kegiatan baru berhasil disimpan!", "success");
       }
       setIsModalOpen(false);
@@ -568,33 +581,17 @@ export default function EventAcaraPage() {
       {/* Add / Edit Modal */}
       {isModalOpen && (
         <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0,0,0,0.45)",
-            backdropFilter: "blur(4px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 9999,
-            padding: "20px"
-          }}
+          className="mynava-modal-overlay"
+          onClick={() => setIsModalOpen(false)}
         >
           <div
+            className="mynava-modal-card"
             style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "20px",
               padding: "26px 28px",
               maxWidth: "520px",
-              width: "100%",
-              boxShadow: "0 20px 40px rgba(0,0,0,0.18)",
-              fontFamily: fontStack,
-              maxHeight: "90vh",
-              overflowY: "auto"
+              fontFamily: fontStack
             }}
+            onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px" }}>
               <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#1c1c1e", margin: 0 }}>
@@ -602,15 +599,10 @@ export default function EventAcaraPage() {
               </h2>
               <button
                 type="button"
+                className="mynava-modal-close-btn"
                 onClick={() => setIsModalOpen(false)}
-                style={{
-                  background: "none",
-                  border: "none",
-                  cursor: "pointer",
-                  color: "#8e8e93"
-                }}
               >
-                <X size={20} />
+                <X size={16} />
               </button>
             </div>
 
@@ -692,7 +684,7 @@ export default function EventAcaraPage() {
                 </div>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+              <div className="mobile-stack-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                 <div>
                   <label style={{ display: "block", fontSize: "12px", fontWeight: "600", color: "#1c1c1e", marginBottom: "5px" }}>
                     Tanggal
@@ -700,9 +692,16 @@ export default function EventAcaraPage() {
                   <input
                     type="date"
                     required
-                    min={new Date().toISOString().split("T")[0]}
+                    min={getTodayLocalISO()}
                     value={formData.tanggal}
-                    onChange={(e) => setFormData({ ...formData, tanggal: e.target.value })}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val && isPastDateISO(val)) {
+                        globalToast("Tidak dapat memilih tanggal yang sudah berlalu.", "warning");
+                        return;
+                      }
+                      setFormData({ ...formData, tanggal: val });
+                    }}
                     style={{
                       width: "100%",
                       padding: "9px 12px",
@@ -718,13 +717,21 @@ export default function EventAcaraPage() {
 
                 <div>
                   <label style={{ display: "block", fontSize: "12px", fontWeight: "600", color: "#1c1c1e", marginBottom: "5px" }}>
-                    Waktu / Jam
+                    Waktu / Jam (WIB)
                   </label>
                   <input
-                    type="text"
-                    placeholder="Contoh: 19:30 - 21:00 WIB"
-                    value={formData.waktu}
-                    onChange={(e) => setFormData({ ...formData, waktu: e.target.value })}
+                    type="time"
+                    required
+                    min={formData.tanggal === getTodayLocalISO() ? new Date().toTimeString().slice(0, 5) : undefined}
+                    value={(formData.waktu || "").match(/\d{2}:\d{2}/)?.[0] || formData.waktu}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val && isPastTimeForDate(formData.tanggal, val)) {
+                        globalToast("Jam yang dipilih sudah berlalu untuk hari ini.", "warning");
+                        return;
+                      }
+                      setFormData({ ...formData, waktu: val });
+                    }}
                     style={{
                       width: "100%",
                       padding: "9px 12px",

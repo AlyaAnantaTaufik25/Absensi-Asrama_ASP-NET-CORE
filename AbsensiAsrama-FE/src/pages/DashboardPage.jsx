@@ -10,7 +10,12 @@ import {
   AlertCircle
 } from "lucide-react";
 import { getPresensi, getPerizinan, getSessionSettings } from "../services/api";
-import { checkPresensiSession, getActiveSessionConfig } from "../utils/asramaConfig";
+import {
+  checkPresensiSession,
+  getActiveSessionConfig,
+  getCurrentSessionKey,
+  getPresensiRecordSessionKey
+} from "../utils/asramaConfig";
 
 export default function DashboardPage({ user, setActiveTab }) {
   const [presensiList, setPresensiList] = useState([]);
@@ -111,8 +116,19 @@ export default function DashboardPage({ user, setActiveTab }) {
     );
   };
 
-  // Cek riwayat kehadiran & izin hari ini dari database
-  const todayPresensi = presensiList.find((p) => isToday(p.waktu || p.tanggal));
+  const sessionInfo = checkPresensiSession(sessionConfig);
+  const currentSessionKey = sessionInfo.isSubuh
+    ? "Subuh"
+    : sessionInfo.isMalam
+      ? "Malam"
+      : getCurrentSessionKey(sessionConfig);
+
+  // Cek riwayat kehadiran pada sesi saat ini & izin hari ini dari database
+  const todayPresensi = presensiList.find(
+    (p) =>
+      isToday(p.waktu || p.tanggal) &&
+      getPresensiRecordSessionKey(p, sessionConfig) === currentSessionKey
+  );
   const todayIzin = izinList.find((i) => isToday(i.tanggal));
 
   // Hitungan riil statistik murni dari database
@@ -120,8 +136,6 @@ export default function DashboardPage({ user, setActiveTab }) {
   const totalIzin = izinList.length;
   const totalAlpha = presensiList.filter((p) => p.status?.toLowerCase() === "alpha").length;
   const totalPresensi = presensiList.length;
-
-  const sessionInfo = checkPresensiSession(sessionConfig);
 
   return (
     <div
@@ -308,7 +322,7 @@ export default function DashboardPage({ user, setActiveTab }) {
       </div>
 
       {/* 3. Middle Section: Dynamic Status Banner Sesuai Realita Database + Sesi Hari Ini */}
-      <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: "20px", alignItems: "stretch" }}>
+      <div className="mobile-stack-grid" style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: "20px", alignItems: "stretch" }}>
         {/* Left: Dynamic Banner Sesuai Database */}
         <div
           style={{
@@ -342,23 +356,23 @@ export default function DashboardPage({ user, setActiveTab }) {
                   }}
                 >
                   <CheckCircle2 size={14} color="#10b981" />
-                  Presensi Hari Ini Terverifikasi
+                  Presensi Sesi {currentSessionKey} Terverifikasi
                 </span>
               </div>
 
               <div style={{ marginTop: "16px" }}>
                 <h2 style={{ fontSize: "20px", fontWeight: "700", color: "#0f172a", margin: "0 0 6px 0", letterSpacing: "-0.4px" }}>
-                  Anda Telah Melakukan Presensi Hari Ini
+                  Anda Telah Melakukan Presensi Sesi {currentSessionKey}
                 </h2>
                 <p style={{ fontSize: "13px", color: "#64748b", margin: 0, lineHeight: 1.5, maxWidth: "500px" }}>
-                  Presensi Anda telah berhasil dicatat pada pukul{" "}
+                  Presensi Sesi {currentSessionKey} Anda telah tercatat pada pukul{" "}
                   <strong>
                     {todayPresensi.waktu
                       ? new Date(todayPresensi.waktu).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
                       : "05.15"}{" "}
                     WIB
                   </strong>{" "}
-                  dengan status <strong style={{ color: "#059669" }}>{todayPresensi.status || "Hadir"}</strong>.
+                  dengan status <strong style={{ color: "#059669" }}>{todayPresensi.status || "Hadir"}</strong> (1x per sesi).
                 </p>
               </div>
             </div>

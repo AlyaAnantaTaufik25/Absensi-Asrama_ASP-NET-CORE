@@ -12,6 +12,7 @@ import {
   Sparkles
 } from "lucide-react";
 import { getUsers, getPresensi, getPerizinan } from "../../services/api";
+import { checkPresensiSession } from "../../utils/asramaConfig";
 
 export default function FasilDashboardPage({ user, setActiveTab, sessionConfig }) {
   const [fasilStats, setFasilStats] = useState({
@@ -66,7 +67,7 @@ export default function FasilDashboardPage({ user, setActiveTab, sessionConfig }
           (u) => !presensiList.some((p) => p.idUser === u.idUser)
         );
         setUnmarkedStudents(unmarked.slice(0, 8));
-        setPendingIzinCount(izinCount);
+        setPendingIzinCount(rawIzinCount);
       } catch (err) {
         console.warn("Gagal memuat data dashboard fasil:", err);
       } finally {
@@ -93,6 +94,8 @@ export default function FasilDashboardPage({ user, setActiveTab, sessionConfig }
     month: "long",
     year: "numeric"
   }).format(new Date());
+
+  const sessionInfo = checkPresensiSession(sessionConfig);
 
   return (
     <div
@@ -548,12 +551,26 @@ export default function FasilDashboardPage({ user, setActiveTab, sessionConfig }
                   border: "1px solid #f2f2f7"
                 }}
               >
-                <div style={{ fontWeight: "700", color: "#1c1c1e", marginBottom: "2px" }}>
-                  Jadwal Sesi Presensi Rutin
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px", gap: "8px", flexWrap: "wrap" }}>
+                  <div style={{ fontWeight: "700", color: "#1c1c1e" }}>
+                    Jadwal Sesi Presensi Rutin
+                  </div>
+                  <span
+                    style={{
+                      fontSize: "10.5px",
+                      fontWeight: "600",
+                      padding: "2px 8px",
+                      borderRadius: "10px",
+                      backgroundColor: sessionInfo.isActive ? "#ecfdf5" : "#fef3c7",
+                      color: sessionInfo.isActive ? "#059669" : "#b45309"
+                    }}
+                  >
+                    {sessionInfo.isActive ? `Aktif: ${sessionInfo.session}` : "Di Luar Jam Sesi"}
+                  </span>
                 </div>
-                <div style={{ color: "#8e8e93", fontSize: "11.5px" }}>
-                  • Sesi Subuh: 04:00 - 06:00 WIB<br />
-                  • Sesi Malam: 18:00 - 20:30 WIB
+                <div style={{ color: "#64748b", fontSize: "11.5px", lineHeight: 1.6 }}>
+                  • Sesi Subuh: <strong style={{ color: "#007aff" }}>{sessionConfig?.subuhStart || "04:00"} - {sessionConfig?.subuhEnd || "06:00"} WIB</strong><br />
+                  • Sesi Malam: <strong style={{ color: "#007aff" }}>{sessionConfig?.malamStart || "18:00"} - {sessionConfig?.malamEnd || "20:30"} WIB</strong>
                 </div>
               </div>
 
