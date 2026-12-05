@@ -419,7 +419,7 @@ app.MapGet("/api/presensi/rekap", async (
 // -------------------------------------------------
 app.MapGet("/api/gedung/fasil/{userId:int}", async (int userId, ApplicationDbContext db) =>
 {
-    var gedung = await db.Gedungs.FirstOrDefaultAsync(g => g.IdUser == userId) 
+    var gedung = await db.Gedungs.FirstOrDefaultAsync(g => g.IdUser == userId)
                  ?? await db.Gedungs.FirstOrDefaultAsync();
     if (gedung == null) return Results.NotFound(new { message = "Gedung tidak ditemukan." });
 
@@ -444,20 +444,91 @@ app.MapGet("/api/gedung/fasil/{userId:int}", async (int userId, ApplicationDbCon
 
 app.MapPost("/api/presensi", async (CreatePresensiRequest req, ApplicationDbContext db) =>
 {
+    // ----------------------------------------------------------------
+    // Koordinat titik pusat asrama Universitas Andalas (Kampus Limau Manis)
+    // Ganti dengan koordinat asrama yang sesungguhnya apabila berbeda.
+    // ----------------------------------------------------------------
+    const double ASRAMA_LAT = -0.9158;
+    const double ASRAMA_LNG = 100.4530;
+    const double RADIUS_METER = 150.0;
+
+    // ----------------------------------------------------------------
+    // Rumus Haversine – menghitung jarak (meter) antara dua titik
+    // koordinat di permukaan bumi.
+    // ----------------------------------------------------------------
+    static double HaversineDistance(double lat1, double lon1, double lat2, double lon2)
+    {
+        const double R = 6371000; // Jari-jari bumi dalam meter
+        double dLat = (lat2 - lat1) * Math.PI / 180.0;
+        double dLon = (lon2 - lon1) * Math.PI / 180.0;
+        double a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2)
+                 + Math.Cos(lat1 * Math.PI / 180.0)
+                 * Math.Cos(lat2 * Math.PI / 180.0)
+                 * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+        double c = 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
+        return R * c; // Jarak dalam meter
+    }
+
+    // ----------------------------------------------------------------
+    // Validasi koordinat: wajib disertakan agar presensi dapat dicatat.
+    // ----------------------------------------------------------------
+    if (!req.Latitude.HasValue || !req.Longitude.HasValue || (req.Latitude.Value == 0 && req.Longitude.Value == 0))
+    {
+        return Results.BadRequest(new
+        {
+            success = false,
+            message = "Koordinat lokasi tidak terdeteksi. Pastikan GPS/Geolocation aktif pada perangkat Anda."
+        });
+    }
+
+    double lat = req.Latitude.Value;
+    double lng = req.Longitude.Value;
+
+    // ----------------------------------------------------------------
+    // Hitung jarak dan tentukan apakah lokasi berada dalam radius asrama.
+    // ----------------------------------------------------------------
+    double jarakMeter = HaversineDistance(lat, lng, ASRAMA_LAT, ASRAMA_LNG);
+    bool lokasiValid = jarakMeter <= RADIUS_METER;
+
+    if (!lokasiValid)
+    {
+        return Results.BadRequest(new
+        {
+            success = false,
+            message = $"Lokasi Anda berada di luar zona asrama. Jarak terdeteksi: {jarakMeter:F0} meter (batas maksimum: {RADIUS_METER} meter). Harap lakukan presensi di dalam area asrama.",
+            jarakMeter = Math.Round(jarakMeter, 1),
+            radiusMaksimum = RADIUS_METER,
+            lokasiValid = false
+        });
+    }
+
+    // ----------------------------------------------------------------
+    // Lokasi valid – simpan data presensi ke database.
+    // ----------------------------------------------------------------
     var presensi = new Presensi
     {
-        IdUser = req.IdUser,
-        Waktu = DateTime.Now,
-        Tanggal = DateTime.Today,
-        Status = req.Status ?? "Hadir",
-        Latitude = req.Latitude,
-        Longitude = req.Longitude,
-        Keterangan = req.Keterangan,
-        FotoWajah = req.FotoWajah
+        IdUser     = req.IdUser,
+        Waktu      = DateTime.Now,
+        Tanggal    = DateTime.Today,
+        Status     = "Hadir",          // selalu "Hadir" jika lolos validasi radius
+        Latitude   = lat,
+        Longitude  = lng,
+        Keterangan = req.Keterangan ?? $"Hadir – jarak {jarakMeter:F0} m dari pusat asrama",
+        FotoWajah  = req.FotoWajah
     };
+
     db.Presensis.Add(presensi);
     await db.SaveChangesAsync();
-    return Results.Created($"/api/presensi/{presensi.IdPresensi}", presensi);
+
+    return Results.Created($"/api/presensi/{presensi.IdPresensi}", new
+    {
+        success = true,
+        message = "Presensi berhasil dicatat.",
+        jarakMeter = Math.Round(jarakMeter, 1),
+        radiusMaksimum = RADIUS_METER,
+        lokasiValid = true,
+        data = presensi
+    });
 });
 
 // -------------------------------------------------
@@ -567,7 +638,8 @@ app.MapPost("/api/gedung", async (CreateGedungRequest req, ApplicationDbContext 
         await db.SaveChangesAsync();
     }
 
-    return Results.Created($"/api/gedung/{gedung.IdGedung}", new {
+    return Results.Created($"/api/gedung/{gedung.IdGedung}", new
+    {
         idGedung = gedung.IdGedung,
         namaGedung = gedung.NamaGedung,
         idUser = gedung.IdUser,
@@ -1084,8 +1156,6 @@ app.MapDelete("/api/events/{id:int}", async (int id, ApplicationDbContext db) =>
     await db.SaveChangesAsync();
     return Results.Ok(new { success = true, message = "Event berhasil dihapus." });
 });
-
-
 
 // -------------------------------------------------
 // Hash helper (for testing)
