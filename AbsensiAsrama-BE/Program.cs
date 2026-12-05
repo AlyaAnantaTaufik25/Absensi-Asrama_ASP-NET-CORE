@@ -259,9 +259,14 @@ app.MapDelete("/api/users/{id:int}", async (int id, ApplicationDbContext db) =>
 // -------------------------------------------------
 // Presensi
 // -------------------------------------------------
-app.MapGet("/api/presensi", async (ApplicationDbContext db) =>
+app.MapGet("/api/presensi", async (int? idUser, ApplicationDbContext db) =>
 {
-    var list = await db.Presensis
+    var query = db.Presensis.AsQueryable();
+    if (idUser.HasValue && idUser.Value > 0)
+    {
+        query = query.Where(p => p.IdUser == idUser.Value);
+    }
+    var list = await query
         .OrderByDescending(p => p.Waktu)
         .Take(50)
         .ToListAsync();
@@ -483,6 +488,31 @@ static double HitungJarakHaversine(double lat1, double lon1, double lat2, double
     return R * c; // jarak dalam meter
 }
 
+static int ParseMenitSesi(string? hhmm, int fallbackMinutes)
+{
+    if (string.IsNullOrWhiteSpace(hhmm)) return fallbackMinutes;
+    var parts = hhmm.Trim().Split(':');
+    if (parts.Length >= 2 && int.TryParse(parts[0], out var h) && int.TryParse(parts[1], out var m))
+        return h * 60 + m;
+    return fallbackMinutes;
+}
+
+static string TentukanSesiPresensi(DateTime waktu, SessionSetting? setting)
+{
+    var subuhStart = ParseMenitSesi(setting?.SubuhStart, 4 * 60);
+    var subuhEnd = ParseMenitSesi(setting?.SubuhEnd, 6 * 60);
+    var malamStart = ParseMenitSesi(setting?.MalamStart, 18 * 60);
+    var malamEnd = ParseMenitSesi(setting?.MalamEnd, 20 * 60 + 30);
+
+    var currentMinutes = waktu.Hour * 60 + waktu.Minute;
+    if (currentMinutes >= subuhStart && currentMinutes <= subuhEnd)
+        return "Subuh";
+    if (currentMinutes >= malamStart && currentMinutes <= malamEnd)
+        return "Malam";
+
+    return waktu.Hour < 12 ? "Subuh" : "Malam";
+}
+
 app.MapPost("/api/presensi", async (CreatePresensiRequest req, ApplicationDbContext db) =>
 {
     if (req.IdUser <= 0)
@@ -491,6 +521,33 @@ app.MapPost("/api/presensi", async (CreatePresensiRequest req, ApplicationDbCont
     var user = await db.Users.FindAsync(req.IdUser);
     if (user == null)
         return Results.NotFound(new { success = false, message = "Pengguna tidak ditemukan." });
+
+    // ----- Validasi 1x Presensi per Sesi per Hari -----
+    var sekarang = DateTime.Now;
+    var hariIni = DateTime.Today;
+    var besok = hariIni.AddDays(1);
+    var sessionSetting = await db.SessionSettings.OrderBy(s => s.Id).FirstOrDefaultAsync();
+    var sesiSaatIni = !string.IsNullOrWhiteSpace(req.Sesi)
+        ? (req.Sesi.Trim().Equals("Subuh", StringComparison.OrdinalIgnoreCase) ? "Subuh" : "Malam")
+        : TentukanSesiPresensi(sekarang, sessionSetting);
+
+    var presensiHariIni = await db.Presensis
+        .Where(p => p.IdUser == req.IdUser && ((p.Tanggal >= hariIni && p.Tanggal < besok) || (p.Waktu >= hariIni && p.Waktu < besok)))
+        .ToListAsync();
+
+    var sudahPresensiSesiIni = presensiHariIni.Any(p =>
+        string.Equals(TentukanSesiPresensi(p.Waktu, sessionSetting), sesiSaatIni, StringComparison.OrdinalIgnoreCase));
+
+    if (sudahPresensiSesiIni)
+    {
+        return Results.Conflict(new
+        {
+            success = false,
+            alreadySubmitted = true,
+            session = sesiSaatIni,
+            message = $"Anda sudah melakukan presensi untuk Sesi {sesiSaatIni} hari ini. Presensi hanya bisa dilakukan 1 kali setiap sesinya."
+        });
+    }
 
     // ----- Validasi Geofencing (radius 150 meter dengan Rumus Haversine) -----
     bool lokasiValid = false;
@@ -579,8 +636,8 @@ app.MapPost("/api/presensi", async (CreatePresensiRequest req, ApplicationDbCont
     var presensi = new Presensi
     {
         IdUser = req.IdUser,
-        Waktu = DateTime.Now,
-        Tanggal = DateTime.Today,
+        Waktu = sekarang,
+        Tanggal = hariIni,
         Status = statusAkhir,
         Latitude = req.Latitude,
         Longitude = req.Longitude,
@@ -614,6 +671,9 @@ app.MapGet("/api/gedung", async (ApplicationDbContext db) =>
                           g.IdGedung,
                           g.NamaGedung,
                           g.IdUser,
+                          g.Latitude,
+                          g.Longitude,
+                          g.Radius,
                           NamaFasil = u != null ? u.Nama : "-"
                       }).ToListAsync();
     return Results.Ok(list);
@@ -1211,6 +1271,8 @@ app.MapPost("/api/buku-tamu", async (CreateBukuTamuRequest req, ApplicationDbCon
         NamaTamu = req.NamaTamu,
         Relasi = req.Relasi ?? "Teman",
         NamaPenghuni = req.NamaPenghuni,
+        NimMahasiswa = req.NimMahasiswa ?? "",
+        Kamar = req.Kamar ?? "",
         WaktuMasuk = !string.IsNullOrWhiteSpace(req.WaktuMasuk) ? req.WaktuMasuk : DateTime.Now.ToString("HH:mm"),
         WaktuKeluar = "—",
         Status = "Sedang berkunjung",
@@ -1233,6 +1295,29 @@ app.MapPut("/api/buku-tamu/{id:int}/checkout", async (int id, ApplicationDbConte
     return Results.Ok(new { success = true, message = "Tamu telah selesai berkunjung.", tamu });
 });
 
+app.MapPut("/api/buku-tamu/{id:int}/status", async (int id, UpdateBukuTamuStatusRequest req, ApplicationDbContext db) =>
+{
+    var tamu = await db.BukuTamus.FindAsync(id);
+    if (tamu == null) return Results.NotFound(new { message = "Data tamu tidak ditemukan." });
+
+    var newStatus = string.IsNullOrWhiteSpace(req.Status) ? "Sedang berkunjung" : req.Status.Trim();
+    tamu.Status = newStatus;
+    if (newStatus.Equals("Selesai berkunjung", StringComparison.OrdinalIgnoreCase))
+    {
+        if (string.IsNullOrWhiteSpace(tamu.WaktuKeluar) || tamu.WaktuKeluar == "—")
+        {
+            tamu.WaktuKeluar = DateTime.Now.ToString("HH:mm") + " WIB";
+        }
+    }
+    else if (newStatus.Equals("Sedang berkunjung", StringComparison.OrdinalIgnoreCase))
+    {
+        tamu.WaktuKeluar = "—";
+    }
+
+    await db.SaveChangesAsync();
+    return Results.Ok(new { success = true, message = $"Status tamu diperbarui menjadi {tamu.Status}.", tamu });
+});
+
 // -------------------------------------------------
 // Keluar Masuk Malam
 // -------------------------------------------------
@@ -1247,6 +1332,7 @@ app.MapPost("/api/keluar-masuk", async (CreateKeluarMasukRequest req, Applicatio
     var log = new KeluarMasuk
     {
         NamaSantri = req.NamaSantri,
+        Nim = req.Nim ?? "",
         Kamar = req.Kamar,
         Alasan = req.Alasan,
         JamKeluar = !string.IsNullOrWhiteSpace(req.JamKeluar) ? req.JamKeluar : DateTime.Now.ToString("HH:mm") + " WIB",
@@ -1396,11 +1482,58 @@ try
     using var scope = app.Services.CreateScope();
     var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 
-    // Pastikan kolom penting ada di database sebelum query EF Core dijalankan
-    try { await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE `gedung` ADD COLUMN `latitude` DOUBLE NULL"); } catch { }
-    try { await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE `gedung` ADD COLUMN `longitude` DOUBLE NULL"); } catch { }
-    try { await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE `gedung` ADD COLUMN `radius` INT NOT NULL DEFAULT 150"); } catch { }
-    try { await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE `perizinan` ADD COLUMN `status` VARCHAR(50) DEFAULT 'Menunggu'"); } catch { }
+    // Pastikan kolom penting ada di database sebelum query EF Core dijalankan (cek INFORMATION_SCHEMA agar tidak memunculkan log error)
+    async Task EnsureColumnExistsAsync(string tableName, string columnName, string columnDefinition)
+    {
+        try
+        {
+            var conn = dbContext.Database.GetDbConnection();
+            if (conn.State != System.Data.ConnectionState.Open)
+                await conn.OpenAsync();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @t AND COLUMN_NAME = @c";
+            var pTable = cmd.CreateParameter();
+            pTable.ParameterName = "@t";
+            pTable.Value = tableName;
+            cmd.Parameters.Add(pTable);
+            var pCol = cmd.CreateParameter();
+            pCol.ParameterName = "@c";
+            pCol.Value = columnName;
+            cmd.Parameters.Add(pCol);
+            var count = Convert.ToInt32(await cmd.ExecuteScalarAsync());
+            if (count == 0)
+            {
+                using var alterCmd = conn.CreateCommand();
+                alterCmd.CommandText = $"ALTER TABLE `{tableName}` ADD COLUMN `{columnName}` {columnDefinition}";
+                await alterCmd.ExecuteNonQueryAsync();
+            }
+        }
+        catch { }
+    }
+
+    async Task EnsureFotoWajahLongTextAsync()
+    {
+        try
+        {
+            var conn = dbContext.Database.GetDbConnection();
+            if (conn.State != System.Data.ConnectionState.Open)
+                await conn.OpenAsync();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'presensi' AND COLUMN_NAME = 'foto_wajah' LIMIT 1";
+            var dataType = (await cmd.ExecuteScalarAsync())?.ToString()?.ToLowerInvariant();
+            if (!string.IsNullOrEmpty(dataType) && dataType != "longtext")
+            {
+                await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE `presensi` MODIFY COLUMN `foto_wajah` LONGTEXT NULL");
+            }
+        }
+        catch { }
+    }
+
+    await EnsureColumnExistsAsync("gedung", "latitude", "DOUBLE NULL");
+    await EnsureColumnExistsAsync("gedung", "longitude", "DOUBLE NULL");
+    await EnsureColumnExistsAsync("gedung", "radius", "INT NOT NULL DEFAULT 150");
+    await EnsureColumnExistsAsync("perizinan", "status", "VARCHAR(50) DEFAULT 'Menunggu'");
+    await EnsureFotoWajahLongTextAsync();
 
     await dbContext.Database.ExecuteSqlRawAsync("UPDATE user SET role = 'penghuni' WHERE role = 'mahasiswa' OR role IS NULL OR role = ''");
 
@@ -1592,6 +1725,8 @@ try
                 `nama_tamu` VARCHAR(100) NOT NULL,
                 `relasi` VARCHAR(50) DEFAULT 'Teman',
                 `nama_penghuni` VARCHAR(100) DEFAULT '',
+                `nim_mahasiswa` VARCHAR(30) NULL,
+                `kamar` VARCHAR(50) NULL,
                 `waktu_masuk` VARCHAR(20) DEFAULT '',
                 `waktu_keluar` VARCHAR(20) DEFAULT '—',
                 `status` VARCHAR(50) DEFAULT 'Sedang berkunjung',
@@ -1605,6 +1740,7 @@ try
             CREATE TABLE IF NOT EXISTS `keluar_masuk` (
                 `id_log` INT NOT NULL AUTO_INCREMENT,
                 `nama_santri` VARCHAR(100) NOT NULL,
+                `nim` VARCHAR(30) NULL,
                 `kamar` VARCHAR(50) DEFAULT '',
                 `alasan` VARCHAR(255) DEFAULT '',
                 `jam_keluar` VARCHAR(20) DEFAULT '',
@@ -1614,6 +1750,10 @@ try
                 PRIMARY KEY (`id_log`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         ");
+
+        await EnsureColumnExistsAsync("keluar_masuk", "nim", "VARCHAR(30) NULL");
+        await EnsureColumnExistsAsync("buku_tamu", "nim_mahasiswa", "VARCHAR(30) NULL");
+        await EnsureColumnExistsAsync("buku_tamu", "kamar", "VARCHAR(50) NULL");
 
         await dbContext.Database.ExecuteSqlRawAsync(@"
             CREATE TABLE IF NOT EXISTS `laporan_kejadian` (
@@ -1753,7 +1893,7 @@ public record CreateGedungRequest(
     double? Longitude,
     int? Radius);
 public record CreateKamarRequest(string NoKamar, int Lantai, int IdGedung);
-public record CreatePresensiRequest(int IdUser, string? Status, double? Latitude, double? Longitude, string? Keterangan, string? FotoWajah);
+public record CreatePresensiRequest(int IdUser, string? Status, double? Latitude, double? Longitude, string? Keterangan, string? FotoWajah, string? Sesi = null);
 public record CreatePerizinanRequest(string Nim, DateTime Tanggal, string Alasan, string? FileBukti);
 public record UpdateUserRequest(
     string? Nama,
@@ -1767,8 +1907,9 @@ public record UpdateUserRequest(
 public record UpdateSessionSettingRequest(string? SubuhStart, string? SubuhEnd, string? MalamStart, string? MalamEnd, string? UpdatedBy);
 public record UpdatePerizinanStatusRequest(string Status);
 public record UpdatePresensiStatusRequest(string Status, string? Keterangan);
-public record CreateBukuTamuRequest(string NamaTamu, string? Relasi, string NamaPenghuni, string? WaktuMasuk, string? Catatan);
-public record CreateKeluarMasukRequest(string NamaSantri, string Kamar, string Alasan, string? JamKeluar);
+public record CreateBukuTamuRequest(string NamaTamu, string? Relasi, string NamaPenghuni, string? WaktuMasuk, string? Catatan, string? NimMahasiswa = null, string? Kamar = null);
+public record UpdateBukuTamuStatusRequest(string Status);
+public record CreateKeluarMasukRequest(string NamaSantri, string Kamar, string Alasan, string? JamKeluar, string? Nim = null);
 public record CreateLaporanKejadianRequest(string Judul, string Tipe, string Lokasi, string? TingkatKeparahan, string? Tanggal, string Kronologi);
 public record UpdateLaporanStatusRequest(string Status);
 public record CreateEventKegiatanRequest(string Judul, string? Kategori, string? Lokasi, string? Tanggal, string? Waktu, string? Deskripsi, string? Penyelenggara, string? Status);

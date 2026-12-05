@@ -407,32 +407,15 @@ export default function DataPenghuniPage() {
       {/* MODAL: Tambah / Edit Mahasiswa */}
       {showModal && (
         <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.35)",
-            backdropFilter: "blur(6px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 100,
-            padding: "20px",
-            fontFamily: fontStack
-          }}
+          className="mynava-modal-overlay"
           onClick={() => setShowModal(false)}
         >
           <div
+            className="mynava-modal-card"
             style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "20px",
-              width: "100%",
               maxWidth: "540px",
               padding: "26px",
-              boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-              border: "1px solid rgba(0, 0, 0, 0.05)"
+              fontFamily: fontStack
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -441,15 +424,16 @@ export default function DataPenghuniPage() {
                 {editingPenghuni ? "Edit Data Mahasiswa" : "Tambah Mahasiswa"}
               </h3>
               <button
+                type="button"
+                className="mynava-modal-close-btn"
                 onClick={() => setShowModal(false)}
-                style={{ border: "none", background: "none", cursor: "pointer", color: "#8e8e93", padding: "4px" }}
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             </div>
 
             <form onSubmit={handleSave} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+              <div className="mobile-stack-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                 <div>
                   <label style={{ display: "block", fontSize: "12.5px", fontWeight: "600", color: "#1c1c1e", marginBottom: "4px" }}>
                     Nama Lengkap *
@@ -635,39 +619,22 @@ export default function DataPenghuniPage() {
       {/* Modal Detail Mahasiswa */}
       {selectedPenghuni && (
         <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.35)",
-            backdropFilter: "blur(6px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 100,
-            padding: "20px",
-            fontFamily: fontStack
-          }}
+          className="mynava-modal-overlay"
           onClick={() => setSelectedPenghuni(null)}
         >
           <div
+            className="mynava-modal-card"
             style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "20px",
-              width: "100%",
               maxWidth: "420px",
               padding: "26px",
-              boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-              border: "1px solid rgba(0, 0, 0, 0.05)"
+              fontFamily: fontStack
             }}
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px" }}>
               <div style={{ fontSize: "17px", fontWeight: "700", color: "#1c1c1e" }}>Detail Mahasiswa</div>
-              <button onClick={() => setSelectedPenghuni(null)} style={{ border: "none", background: "none", color: "#8e8e93", cursor: "pointer", padding: "4px" }}>
-                <X size={18} />
+              <button type="button" className="mynava-modal-close-btn" onClick={() => setSelectedPenghuni(null)}>
+                <X size={16} />
               </button>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "13.5px" }}>

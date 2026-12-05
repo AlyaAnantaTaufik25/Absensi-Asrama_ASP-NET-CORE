@@ -18,12 +18,22 @@ import {
   Check,
   AlertCircle
 } from "lucide-react";
-import { submitIzin, getPerizinan, uploadIzinFile, getKuotaIzin, submitIzinWithResponse } from "../services/api";
+import {
+  submitIzin,
+  getPerizinan,
+  uploadIzinFile,
+  getKuotaIzin,
+  submitIzinWithResponse,
+  API_BASE_URL
+} from "../services/api";
 import { showToast } from "../utils/toast";
-import { downloadCSV, printOfficialDocument } from "../utils/exportUtils";
+import { downloadCSV } from "../utils/exportUtils";
+import { getTodayLocalISO } from "../utils/dateUtils";
 
 export default function PengajuanIzinPage({ user }) {
+  const todayStr = getTodayLocalISO();
   const [showModal, setShowModal] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("Semua");
   const [statusFilter, setStatusFilter] = useState("Semua");
@@ -33,8 +43,8 @@ export default function PengajuanIzinPage({ user }) {
 
   // Form State
   const [jenisIzin, setJenisIzin] = useState("sakit");
-  const [startDate, setStartDate] = useState(new Date().toISOString().split("T")[0]);
-  const [endDate, setEndDate] = useState(new Date().toISOString().split("T")[0]);
+  const [startDate, setStartDate] = useState(todayStr);
+  const [endDate, setEndDate] = useState(todayStr);
   const [selectedSessions, setSelectedSessions] = useState({
     subuh: false,
     magrib: true,
@@ -78,7 +88,8 @@ export default function PengajuanIzinPage({ user }) {
               subRentang: "Sesi Izin Terdaftar",
               alasan: item.alasan || "Pengajuan Perizinan",
               subAlasan: `NIM: ${item.nim || "-"}`,
-              dokumen: item.fileBukti || "Surat_Permohonan.pdf",
+              dokumen: item.fileBukti || "",
+              hasFile: Boolean(item.fileBukti),
               status: item.status || "Menunggu Konfirmasi",
               statusType: (item.status && item.status.toLowerCase().includes("setuju")) ? "green" : (item.status && (item.status.toLowerCase().includes("tolak") || item.status.toLowerCase().includes("batal"))) ? "red" : "orange"
             }))
@@ -102,6 +113,15 @@ export default function PengajuanIzinPage({ user }) {
 
   const handleFormSubmit = async (e) => {
     e.preventDefault();
+    const minToday = getTodayLocalISO();
+    if (!startDate || startDate < minToday) {
+      showToast("Tidak dapat memilih tanggal sebelum hari ini.", "warning");
+      return;
+    }
+    if (endDate && endDate < startDate) {
+      showToast("Tanggal selesai tidak boleh lebih awal dari tanggal mulai.", "warning");
+      return;
+    }
     setIsSubmittingForm(true);
 
     let finalFileName = attachedFile ? attachedFile.name : null;
@@ -149,7 +169,8 @@ export default function PengajuanIzinPage({ user }) {
             subRentang: selectedSessions.penuh ? "Penuh / Bermalam" : "Sesi Presensi",
             alasan: item.alasan || "Pengajuan Perizinan",
             subAlasan: `NIM: ${item.nim || "-"}`,
-            dokumen: item.fileBukti || "Surat_Permohonan.pdf",
+            dokumen: item.fileBukti || "",
+            hasFile: Boolean(item.fileBukti),
             status: item.status || "Menunggu Konfirmasi",
             statusType: (item.status && item.status.toLowerCase().includes("setuju")) ? "green" : (item.status && (item.status.toLowerCase().includes("tolak") || item.status.toLowerCase().includes("batal"))) ? "red" : "orange"
           }))
@@ -679,21 +700,43 @@ export default function PengajuanIzinPage({ user }) {
 
                     {/* Dokumen Bukti */}
                     <td style={{ padding: "14px" }}>
-                      <div
-                        onClick={() => showToast(`Membuka berkas: ${item.dokumen}`, "info")}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "6px",
-                          color: "#007aff",
-                          fontSize: "12.5px",
-                          fontWeight: "600",
-                          cursor: "pointer"
-                        }}
-                      >
-                        <FileText size={14} />
-                        <span>{item.dokumen}</span>
-                      </div>
+                      {item.hasFile && item.dokumen ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPreviewDoc({
+                              title: item.alasan,
+                              rentang: item.rentang,
+                              fileName: item.dokumen,
+                              url:
+                                item.dokumen.startsWith("http") ||
+                                item.dokumen.startsWith("data:") ||
+                                item.dokumen.startsWith("blob:")
+                                  ? item.dokumen
+                                  : `${API_BASE_URL}/uploads/${item.dokumen}`
+                            })
+                          }
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            color: "#007aff",
+                            backgroundColor: "rgba(0, 122, 255, 0.08)",
+                            border: "1px solid rgba(0, 122, 255, 0.2)",
+                            borderRadius: "8px",
+                            padding: "5px 10px",
+                            fontSize: "12px",
+                            fontWeight: "600",
+                            cursor: "pointer"
+                          }}
+                          title="Klik untuk preview berkas"
+                        >
+                          <FileText size={14} />
+                          <span>Preview Berkas</span>
+                        </button>
+                      ) : (
+                        <span style={{ fontSize: "12px", color: "#94a3b8" }}>Tidak ada lampiran</span>
+                      )}
                     </td>
 
                     {/* Status Pill */}
@@ -758,27 +801,14 @@ export default function PengajuanIzinPage({ user }) {
       {/* 4. MODAL: Formulir Ajukan Izin Baru (iOS Sheet Style) */}
       {showModal && (
         <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(15, 23, 42, 0.45)",
-            backdropFilter: "blur(4px)",
-            zIndex: 1000,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "16px"
-          }}
+          className="mynava-modal-overlay"
           onClick={() => setShowModal(false)}
         >
           <div
+            className="mynava-modal-card"
             style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "24px",
               padding: "26px",
-              width: "100%",
               maxWidth: "540px",
-              boxShadow: "0 20px 40px -10px rgba(0,0,0,0.15)",
               display: "flex",
               flexDirection: "column",
               gap: "18px"
@@ -797,19 +827,9 @@ export default function PengajuanIzinPage({ user }) {
               </div>
 
               <button
+                type="button"
+                className="mynava-modal-close-btn"
                 onClick={() => setShowModal(false)}
-                style={{
-                  border: "none",
-                  backgroundColor: "#f1f5f9",
-                  borderRadius: "50%",
-                  width: "30px",
-                  height: "30px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  color: "#64748b",
-                  cursor: "pointer"
-                }}
               >
                 <X size={16} />
               </button>
@@ -898,7 +918,7 @@ export default function PengajuanIzinPage({ user }) {
               </div>
 
               {/* Tanggal */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+              <div className="mobile-stack-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                 <div>
                   <label style={{ display: "block", fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "6px" }}>
                     Tanggal Mulai
@@ -906,8 +926,19 @@ export default function PengajuanIzinPage({ user }) {
                   <input
                     type="date"
                     required
+                    min={todayStr}
                     value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val && val < todayStr) {
+                        showToast("Tidak bisa memilih tanggal sebelum hari ini.", "warning");
+                        setStartDate(todayStr);
+                        if (endDate < todayStr) setEndDate(todayStr);
+                        return;
+                      }
+                      setStartDate(val);
+                      if (endDate < val) setEndDate(val);
+                    }}
                     style={{
                       width: "100%",
                       height: "40px",
@@ -930,8 +961,18 @@ export default function PengajuanIzinPage({ user }) {
                   <input
                     type="date"
                     required
+                    min={startDate || todayStr}
                     value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const minLimit = startDate || todayStr;
+                      if (val && val < minLimit) {
+                        showToast("Tanggal selesai tidak boleh sebelum tanggal mulai/hari ini.", "warning");
+                        setEndDate(minLimit);
+                        return;
+                      }
+                      setEndDate(val);
+                    }}
                     style={{
                       width: "100%",
                       height: "40px",
@@ -1033,22 +1074,52 @@ export default function PengajuanIzinPage({ user }) {
                       backgroundColor: "#ecfdf5",
                       border: "1px solid #a7f3d0",
                       marginTop: "8px",
-                      fontSize: "12px"
+                      fontSize: "12px",
+                      gap: "8px"
                     }}
                   >
-                    <span style={{ fontWeight: "600", color: "#065f46" }}>
+                    <span style={{ fontWeight: "600", color: "#065f46", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {attachedFile.name} ({attachedFile.size})
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAttachedFile(null);
-                        setSelectedRawFile(null);
-                      }}
-                      style={{ border: "none", background: "none", cursor: "pointer", color: "#94a3b8" }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
+                      {selectedRawFile && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const blobUrl = URL.createObjectURL(selectedRawFile);
+                            setPreviewDoc({
+                              title: "Preview Lampiran Sebelum Dikirim",
+                              rentang: `${startDate} s/d ${endDate}`,
+                              fileName: selectedRawFile.name,
+                              url: blobUrl,
+                              isLocalBlob: true
+                            });
+                          }}
+                          style={{
+                            border: "1px solid #93c5fd",
+                            backgroundColor: "#eff6ff",
+                            color: "#2563eb",
+                            borderRadius: "8px",
+                            padding: "4px 10px",
+                            fontSize: "11.5px",
+                            fontWeight: "600",
+                            cursor: "pointer"
+                          }}
+                        >
+                          Preview
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAttachedFile(null);
+                          setSelectedRawFile(null);
+                        }}
+                        style={{ border: "none", background: "none", cursor: "pointer", color: "#94a3b8" }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -1091,6 +1162,178 @@ export default function PengajuanIzinPage({ user }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* 5. MODAL: Preview Berkas Perizinan */}
+      {previewDoc && (
+        <div
+          className="mynava-modal-overlay"
+          style={{ zIndex: 1300 }}
+          onClick={() => {
+            if (previewDoc.isLocalBlob && previewDoc.url) URL.revokeObjectURL(previewDoc.url);
+            setPreviewDoc(null);
+          }}
+        >
+          <div
+            className="mynava-modal-card"
+            style={{
+              maxWidth: "600px",
+              padding: "24px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "16px"
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <div
+                  style={{
+                    width: "36px",
+                    height: "36px",
+                    borderRadius: "10px",
+                    backgroundColor: "#eff6ff",
+                    color: "#007aff",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center"
+                  }}
+                >
+                  <FileText size={18} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: "16.5px", fontWeight: "700", color: "#0f172a", margin: 0 }}>
+                    Preview Berkas Perizinan
+                  </h3>
+                  <div style={{ fontSize: "12px", color: "#64748b", marginTop: "2px" }}>
+                    {previewDoc.fileName} • {previewDoc.rentang}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="mynava-modal-close-btn"
+                onClick={() => {
+                  if (previewDoc.isLocalBlob && previewDoc.url) URL.revokeObjectURL(previewDoc.url);
+                  setPreviewDoc(null);
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                borderRadius: "14px",
+                border: "1px solid #e2e8f0",
+                backgroundColor: "#f8fafc",
+                padding: "16px",
+                minHeight: "240px",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: "12px",
+                overflow: "hidden"
+              }}
+            >
+              {(() => {
+                const fn = previewDoc.fileName || "";
+                const url = previewDoc.url || "";
+                const isImage =
+                  /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(fn) ||
+                  url.startsWith("data:image");
+                const isPdf = /\.pdf$/i.test(fn);
+
+                if (isImage) {
+                  return (
+                    <img
+                      src={url}
+                      alt={fn}
+                      style={{
+                        maxWidth: "100%",
+                        maxHeight: "380px",
+                        objectFit: "contain",
+                        borderRadius: "10px",
+                        border: "1px solid #e2e8f0"
+                      }}
+                    />
+                  );
+                }
+
+                if (isPdf) {
+                  return (
+                    <iframe
+                      src={url}
+                      title={fn}
+                      style={{
+                        width: "100%",
+                        height: "420px",
+                        border: "none",
+                        borderRadius: "10px",
+                        backgroundColor: "#ffffff"
+                      }}
+                    />
+                  );
+                }
+
+                return (
+                  <div style={{ textAlign: "center", padding: "20px" }}>
+                    <FileText size={36} color="#007aff" style={{ margin: "0 auto 10px" }} />
+                    <div style={{ fontSize: "14px", fontWeight: "700", color: "#0f172a" }}>{fn}</div>
+                    <div style={{ fontSize: "12px", color: "#64748b", marginTop: "4px" }}>
+                      Format file ini tidak mendukung pratinjau langsung di browser.
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+              <a
+                href={previewDoc.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                download={previewDoc.fileName}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  backgroundColor: "#eff6ff",
+                  color: "#007aff",
+                  border: "1px solid #bfdbfe",
+                  padding: "8px 14px",
+                  borderRadius: "10px",
+                  fontSize: "12.5px",
+                  fontWeight: "600",
+                  textDecoration: "none"
+                }}
+              >
+                <Download size={14} /> Unduh / Buka di Tab Baru
+              </a>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (previewDoc.isLocalBlob && previewDoc.url) URL.revokeObjectURL(previewDoc.url);
+                  setPreviewDoc(null);
+                }}
+                style={{
+                  padding: "9px 18px",
+                  borderRadius: "10px",
+                  border: "none",
+                  backgroundColor: "#007aff",
+                  color: "#ffffff",
+                  fontSize: "13px",
+                  fontWeight: "600",
+                  cursor: "pointer"
+                }}
+              >
+                Tutup Preview
+              </button>
+            </div>
           </div>
         </div>
       )}

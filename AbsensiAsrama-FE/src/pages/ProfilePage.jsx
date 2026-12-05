@@ -1102,31 +1102,19 @@ export default function ProfilePage({ user, onUpdateUser }) {
       {/* Modal Pindai Biometrik Wajah iOS */}
       {isCameraModalOpen && (
         <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(0,0,0,0.65)",
-            backdropFilter: "blur(8px)",
-            WebkitBackdropFilter: "blur(8px)",
-            zIndex: 1000,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "20px"
-          }}
+          className="mynava-modal-overlay"
+          onClick={handleCloseBiometricModal}
         >
           <div
+            className="mynava-modal-card"
             style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "26px",
-              width: "100%",
-              maxWidth: "440px",
+              maxWidth: "460px",
               padding: "24px",
-              boxShadow: "0 24px 48px rgba(0,0,0,0.3)",
               display: "flex",
               flexDirection: "column",
               gap: "18px"
             }}
+            onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div>
@@ -1146,21 +1134,10 @@ export default function ProfilePage({ user, onUpdateUser }) {
               </div>
               <button
                 type="button"
+                className="mynava-modal-close-btn"
                 onClick={handleCloseBiometricModal}
-                style={{
-                  background: "#f2f2f7",
-                  border: "none",
-                  borderRadius: "50%",
-                  width: "30px",
-                  height: "30px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  cursor: "pointer",
-                  color: "#8e8e93"
-                }}
               >
-                <X size={17} />
+                <X size={16} />
               </button>
             </div>
 

@@ -3,6 +3,7 @@ import { Check, X, Search, Filter, RotateCcw, UserCheck, AlertCircle, Clock } fr
 import { getUsers, getPresensi, recordPresensi, getKamar, getGedung, updatePresensiStatus } from "../../services/api";
 import { showToast } from "../../utils/toast";
 import { downloadCSV, printOfficialDocument } from "../../utils/exportUtils";
+import { checkPresensiSession } from "../../utils/asramaConfig";
 
 export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionModal }) {
   const [modalOpen, setModalOpen] = useState(false);
@@ -239,6 +240,8 @@ export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionM
     setModalOpen(false);
   };
 
+  const sessionInfo = checkPresensiSession(sessionConfig);
+
   const fontStack = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif';
 
   return (
@@ -347,8 +350,22 @@ export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionM
             <Clock size={18} />
           </div>
           <div>
-            <div style={{ fontSize: "13px", fontWeight: "700", color: "#1c1c1e" }}>
-              Jadwal Sesi Presensi Aktif
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              <span style={{ fontSize: "13px", fontWeight: "700", color: "#1c1c1e" }}>
+                Jadwal Sesi Presensi Aktif
+              </span>
+              <span
+                style={{
+                  fontSize: "11px",
+                  fontWeight: "600",
+                  padding: "2px 8px",
+                  borderRadius: "10px",
+                  backgroundColor: sessionInfo.isActive ? "#ecfdf5" : "#fef3c7",
+                  color: sessionInfo.isActive ? "#059669" : "#b45309"
+                }}
+              >
+                {sessionInfo.isActive ? `Sedang Dibuka: Sesi ${sessionInfo.session}` : "Di Luar Jam Sesi"}
+              </span>
             </div>
             <div style={{ fontSize: "12px", color: "#64748b", marginTop: "2px" }}>
               Sesi Subuh / Pagi:{" "}
@@ -722,32 +739,17 @@ export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionM
       {/* Manual Attendance Modal */}
       {modalOpen && selectedStudent && (
         <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.35)",
-            backdropFilter: "blur(6px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 100,
-            padding: "20px",
-            fontFamily: fontStack
-          }}
+          className="mynava-modal-overlay"
+          onClick={() => setModalOpen(false)}
         >
           <div
+            className="mynava-modal-card"
             style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "20px",
-              width: "100%",
               maxWidth: "460px",
               padding: "26px",
-              boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-              border: "1px solid rgba(0, 0, 0, 0.05)"
+              fontFamily: fontStack
             }}
+            onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px" }}>
               <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#1c1c1e", margin: 0 }}>
@@ -755,10 +757,10 @@ export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionM
               </h2>
               <button
                 type="button"
+                className="mynava-modal-close-btn"
                 onClick={() => setModalOpen(false)}
-                style={{ background: "none", border: "none", color: "#8e8e93", cursor: "pointer", padding: "4px" }}
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             </div>
 

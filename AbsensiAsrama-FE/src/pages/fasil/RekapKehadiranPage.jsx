@@ -1037,32 +1037,17 @@ export default function RekapKehadiranPage({ user }) {
       {/* Student Detail Modal */}
       {selectedStudent && (
         <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.35)",
-            backdropFilter: "blur(6px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 100,
-            padding: "20px",
-            fontFamily: fontStack
-          }}
+          className="mynava-modal-overlay"
+          onClick={() => setSelectedStudent(null)}
         >
           <div
+            className="mynava-modal-card"
             style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "20px",
-              width: "100%",
               maxWidth: "480px",
               padding: "26px",
-              boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-              border: "1px solid rgba(0, 0, 0, 0.05)"
+              fontFamily: fontStack
             }}
+            onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px" }}>
               <h2 style={{ fontSize: "18px", fontWeight: "700", color: "#1c1c1e", margin: 0 }}>
@@ -1070,10 +1055,10 @@ export default function RekapKehadiranPage({ user }) {
               </h2>
               <button
                 type="button"
+                className="mynava-modal-close-btn"
                 onClick={() => setSelectedStudent(null)}
-                style={{ background: "none", border: "none", color: "#8e8e93", cursor: "pointer", padding: "4px" }}
               >
-                <X size={18} />
+                <X size={16} />
               </button>
             </div>
 

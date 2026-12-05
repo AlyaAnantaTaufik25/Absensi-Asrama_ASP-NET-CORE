@@ -240,3 +240,55 @@
   background-color: rgba(255, 59, 48, 0.12);
   color: #ff453a !important;
 }
+
+/* Mobile Sidebar Drawer Backdrop */
+.sidebar-mobile-backdrop {
+  display: none;
+}
+
+.sidebar-mobile-close-btn {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .penghuni-sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 260px;
+    max-width: 82vw;
+    z-index: 1100;
+    transform: translateX(-105%);
+    transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    overflow-y: auto;
+    box-shadow: 4px 0 28px rgba(0, 0, 0, 0.25);
+  }
+
+  .penghuni-sidebar.mobile-open {
+    transform: translateX(0);
+  }
+
+  .sidebar-mobile-backdrop.active {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background-color: rgba(15, 23, 42, 0.48);
+    backdrop-filter: blur(4px);
+    z-index: 1050;
+  }
+
+  .sidebar-mobile-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: none;
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+    cursor: pointer;
+    margin-left: auto;
+  }
+}

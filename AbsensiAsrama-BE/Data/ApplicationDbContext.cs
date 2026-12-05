@@ -115,7 +115,7 @@ public class ApplicationDbContext : DbContext
 
             entity.Property(p => p.FotoWajah)
                 .HasColumnName("foto_wajah")
-                .HasMaxLength(255);
+                .HasColumnType("longtext");
 
             entity.Property(p => p.Keterangan)
                 .HasColumnName("keterangan")
@@ -255,6 +255,8 @@ public class ApplicationDbContext : DbContext
             entity.Property(b => b.NamaTamu).HasColumnName("nama_tamu").HasMaxLength(100).IsRequired();
             entity.Property(b => b.Relasi).HasColumnName("relasi").HasMaxLength(50);
             entity.Property(b => b.NamaPenghuni).HasColumnName("nama_penghuni").HasMaxLength(100);
+            entity.Property(b => b.NimMahasiswa).HasColumnName("nim_mahasiswa").HasMaxLength(30);
+            entity.Property(b => b.Kamar).HasColumnName("kamar").HasMaxLength(50);
             entity.Property(b => b.WaktuMasuk).HasColumnName("waktu_masuk").HasMaxLength(20);
             entity.Property(b => b.WaktuKeluar).HasColumnName("waktu_keluar").HasMaxLength(20);
             entity.Property(b => b.Status).HasColumnName("status").HasMaxLength(50);
@@ -269,6 +271,7 @@ public class ApplicationDbContext : DbContext
             entity.HasKey(k => k.IdLog);
             entity.Property(k => k.IdLog).HasColumnName("id_log").ValueGeneratedOnAdd();
             entity.Property(k => k.NamaSantri).HasColumnName("nama_santri").HasMaxLength(100).IsRequired();
+            entity.Property(k => k.Nim).HasColumnName("nim").HasMaxLength(30);
             entity.Property(k => k.Kamar).HasColumnName("kamar").HasMaxLength(50);
             entity.Property(k => k.Alasan).HasColumnName("alasan").HasMaxLength(255);
             entity.Property(k => k.JamKeluar).HasColumnName("jam_keluar").HasMaxLength(20);

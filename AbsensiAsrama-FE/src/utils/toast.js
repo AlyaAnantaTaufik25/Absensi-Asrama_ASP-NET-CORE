@@ -19,8 +19,8 @@ function ensureContainer() {
     gap: "10px",
     pointerEvents: "none",
     width: "100%",
-    maxWidth: "420px",
-    padding: "0 16px",
+    maxWidth: "min(420px, calc(100vw - 24px))",
+    padding: "0 12px",
     boxSizing: "border-box"
   });
   document.body.appendChild(toastContainer);

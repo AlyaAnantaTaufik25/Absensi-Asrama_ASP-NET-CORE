@@ -192,3 +192,42 @@ export function checkPresensiSession(customConfig = null) {
     config
   };
 }
+
+/**
+ * Menentukan kunci sesi ("Subuh" atau "Malam") pada waktu tertentu.
+ * Konsisten dengan backend TentukanSesiPresensi.
+ */
+export function getCurrentSessionKey(customConfig = null, dateObj = new Date()) {
+  const config = customConfig || getActiveSessionConfig();
+  const currentMinutes = dateObj.getHours() * 60 + dateObj.getMinutes();
+
+  const subuhStartMin = timeToMinutes(config.subuhStart);
+  const subuhEndMin = timeToMinutes(config.subuhEnd);
+  const malamStartMin = timeToMinutes(config.malamStart);
+  const malamEndMin = timeToMinutes(config.malamEnd);
+
+  if (currentMinutes >= subuhStartMin && currentMinutes <= subuhEndMin) return "Subuh";
+  if (currentMinutes >= malamStartMin && currentMinutes <= malamEndMin) return "Malam";
+  return dateObj.getHours() < 12 ? "Subuh" : "Malam";
+}
+
+/**
+ * Menentukan kunci sesi ("Subuh" atau "Malam") dari data record presensi.
+ */
+export function getPresensiRecordSessionKey(item, customConfig = null) {
+  if (!item) return null;
+  if (item.sesi === "Subuh" || item.sesi === "Malam") return item.sesi;
+
+  const dateSource = item.waktu || item.tanggal;
+  if (dateSource) {
+    const d = new Date(dateSource);
+    if (!isNaN(d.getTime())) {
+      return getCurrentSessionKey(customConfig, d);
+    }
+  }
+
+  const ket = (item.keterangan || "").toLowerCase();
+  if (ket.includes("subuh") || ket.includes("pagi")) return "Subuh";
+  if (ket.includes("malam") || ket.includes("maghrib") || ket.includes("isya")) return "Malam";
+  return "Subuh";
+}

@@ -3,7 +3,6 @@ import AdminSidebar from "../../components/admin/AdminSidebar";
 import AdminDashboardPage from "./AdminDashboardPage";
 import MasterDataPage from "./MasterDataPage";
 import DataPenghuniPage from "./DataPenghuniPage";
-import DataFasilPage from "./DataFasilPage";
 import AkunPenggunaPage from "./AkunPenggunaPage";
 import RekapitulasiPresensiAdminPage from "./RekapitulasiPresensiAdminPage";
 import ProfilePage from "../ProfilePage";
@@ -11,13 +10,14 @@ import RoleTopHeader from "../../components/RoleTopHeader";
 
 export default function AdminContainer({ user, onLogout, onUpdateUser }) {
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const tabLabels = {
     dashboard: "Dashboard Utama",
     "master-data": "Data Gedung & Kamar",
     "data-penghuni": "Data Mahasiswa",
-    "data-fasil": "Data Fasilitator Asrama",
-    "akun-pengguna": "Akun Pengguna & Hak Akses",
+    "data-fasil": "Akun Pengguna & Data Fasilitator",
+    "akun-pengguna": "Akun Pengguna & Data Fasilitator",
     rekapitulasi: "Rekapitulasi Presensi",
     profil: "Pengaturan Profil"
   };
@@ -32,12 +32,12 @@ export default function AdminContainer({ user, onLogout, onUpdateUser }) {
           "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Inter', system-ui, sans-serif"
       }}
     >
-      {/* 1. Left Sticky Sidebar (Logo Aplikasi di Kiri Atas) */}
+      {/* 1. Left Sticky Sidebar */}
       <AdminSidebar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
-        user={user}
-        onLogout={onLogout}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
       {/* 2. Main Content Area */}
@@ -48,27 +48,19 @@ export default function AdminContainer({ user, onLogout, onUpdateUser }) {
           flexDirection: "column",
           minWidth: 0,
           overflowY: "auto",
-          height: "100vh"
+          minHeight: "100vh"
         }}
       >
-        {/* Top Header: Profil Administrator di Kanan Atas */}
+        {/* Top Header */}
         <RoleTopHeader
           user={user}
           setActiveTab={setActiveTab}
           onLogout={onLogout}
           currentTabLabel={tabLabels[activeTab]}
+          onToggleMobileMenu={() => setMobileMenuOpen(true)}
         />
 
-        <main
-          style={{
-            flex: 1,
-            padding: "28px 36px 60px 36px",
-            maxWidth: "1280px",
-            width: "100%",
-            margin: "0 auto",
-            boxSizing: "border-box"
-          }}
-        >
+        <main className="role-main-content">
           {activeTab === "dashboard" && (
             <AdminDashboardPage setActiveTab={setActiveTab} user={user} />
           )}
@@ -81,12 +73,16 @@ export default function AdminContainer({ user, onLogout, onUpdateUser }) {
             <DataPenghuniPage />
           )}
 
-          {(activeTab === "data-fasil" || activeTab === "fasil") && (
-            <DataFasilPage />
-          )}
-
-          {(activeTab === "akun-pengguna" || activeTab === "akun" || activeTab === "hak-akses" || activeTab === "akses") && (
-            <AkunPenggunaPage />
+          {(activeTab === "data-fasil" ||
+            activeTab === "fasil" ||
+            activeTab === "akun-pengguna" ||
+            activeTab === "akun" ||
+            activeTab === "hak-akses" ||
+            activeTab === "akses") && (
+            <AkunPenggunaPage
+              key={activeTab === "data-fasil" || activeTab === "fasil" ? "fasil" : "akun"}
+              initialSubTab={activeTab === "data-fasil" || activeTab === "fasil" ? "fasil" : undefined}
+            />
           )}
 
           {(activeTab === "rekapitulasi" || activeTab === "rekap") && (

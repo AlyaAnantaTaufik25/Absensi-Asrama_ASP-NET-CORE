@@ -717,34 +717,21 @@ export default function IzinDaruratPage({ onCountChange }) {
       {/* Modal Preview Bukti File */}
       {previewBukti && (
         <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.5)",
-            backdropFilter: "blur(6px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 10000,
-            padding: "20px",
-            fontFamily: fontStack
-          }}
+          className="mynava-modal-overlay"
+          style={{ zIndex: 1300 }}
+          onClick={() => setPreviewBukti(null)}
         >
           <div
+            className="mynava-modal-card"
             style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "20px",
-              width: "100%",
               maxWidth: "560px",
               padding: "26px",
-              boxShadow: "0 24px 48px rgba(0, 0, 0, 0.2)",
               display: "flex",
               flexDirection: "column",
-              gap: "16px"
+              gap: "16px",
+              fontFamily: fontStack
             }}
+            onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -755,10 +742,10 @@ export default function IzinDaruratPage({ onCountChange }) {
               </div>
               <button
                 type="button"
+                className="mynava-modal-close-btn"
                 onClick={() => setPreviewBukti(null)}
-                style={{ background: "none", border: "none", color: "#8e8e93", cursor: "pointer", padding: "4px" }}
               >
-                <X size={20} />
+                <X size={16} />
               </button>
             </div>
 
@@ -915,32 +902,17 @@ export default function IzinDaruratPage({ onCountChange }) {
       {/* 5. Detail Modal */}
       {selectedDetail && (
         <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.35)",
-            backdropFilter: "blur(6px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 100,
-            padding: "20px",
-            fontFamily: fontStack
-          }}
+          className="mynava-modal-overlay"
+          onClick={() => setSelectedDetail(null)}
         >
           <div
+            className="mynava-modal-card"
             style={{
-              backgroundColor: "#ffffff",
-              borderRadius: "20px",
-              width: "100%",
               maxWidth: "540px",
               padding: "28px",
-              boxShadow: "0 20px 40px rgba(0, 0, 0, 0.15)",
-              border: "1px solid rgba(0, 0, 0, 0.05)"
+              fontFamily: fontStack
             }}
+            onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px" }}>
               <div>

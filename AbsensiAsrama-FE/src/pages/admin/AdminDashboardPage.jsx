@@ -314,7 +314,7 @@ export default function AdminDashboardPage({ setActiveTab, user }) {
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
           gap: "14px"
         }}
       >
@@ -402,11 +402,18 @@ export default function AdminDashboardPage({ setActiveTab, user }) {
         {/* Bar Chart Visualization (Apple iOS Tint) */}
         <div
           style={{
+            overflowX: "auto",
+            paddingBottom: "4px"
+          }}
+        >
+        <div
+          style={{
             height: "220px",
+            minWidth: "420px",
             display: "flex",
             alignItems: "flex-end",
             justifyContent: "space-between",
-            padding: "0 30px",
+            padding: "0 20px",
             position: "relative"
           }}
         >
@@ -458,6 +465,7 @@ export default function AdminDashboardPage({ setActiveTab, user }) {
               </span>
             </div>
           ))}
+        </div>
         </div>
       </div>
     </div>

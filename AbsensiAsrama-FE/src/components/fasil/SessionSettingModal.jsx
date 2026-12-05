@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { Clock, Sliders, X, Check } from "lucide-react";
+import { Clock, X, Check } from "lucide-react";
+import { showToast } from "../../utils/toast";
 
 export default function SessionSettingModal({
   isOpen,
@@ -30,6 +31,14 @@ export default function SessionSettingModal({
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (editSession.subuhStart >= editSession.subuhEnd) {
+      showToast("Jam tutup Sesi Subuh harus lebih akhir dari jam buka.", "warning");
+      return;
+    }
+    if (editSession.malamStart >= editSession.malamEnd) {
+      showToast("Jam tutup Sesi Malam harus lebih akhir dari jam buka.", "warning");
+      return;
+    }
     if (onSave) {
       onSave(editSession);
     }
@@ -46,30 +55,14 @@ export default function SessionSettingModal({
 
   return (
     <div
-      style={{
-        position: "fixed",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backgroundColor: "rgba(0, 0, 0, 0.4)",
-        backdropFilter: "blur(4px)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        zIndex: 9999,
-        padding: "16px"
-      }}
+      className="mynava-modal-overlay"
       onClick={onClose}
     >
       <div
+        className="mynava-modal-card"
         style={{
-          backgroundColor: "#ffffff",
-          borderRadius: "22px",
-          width: "100%",
-          maxWidth: "440px",
+          maxWidth: "460px",
           padding: "24px",
-          boxShadow: "0 20px 40px rgba(0,0,0,0.18)",
           fontFamily:
             "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Inter', system-ui, sans-serif"
         }}
@@ -119,21 +112,10 @@ export default function SessionSettingModal({
 
           <button
             type="button"
+            className="mynava-modal-close-btn"
             onClick={onClose}
-            style={{
-              border: "none",
-              backgroundColor: "#f2f2f7",
-              width: "28px",
-              height: "28px",
-              borderRadius: "50%",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              color: "#8e8e93"
-            }}
           >
-            <X size={15} />
+            <X size={16} />
           </button>
         </div>
 

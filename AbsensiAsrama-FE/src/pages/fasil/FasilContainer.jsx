@@ -15,6 +15,7 @@ import { showToast } from "../../utils/toast";
 
 export default function FasilContainer({ user, onLogout, onUpdateUser }) {
   const [activeTab, setActiveTab] = useState("beranda");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
   const [sessionConfig, setSessionConfig] = useState({
     subuhStart: "04:00",
@@ -87,13 +88,13 @@ export default function FasilContainer({ user, onLogout, onUpdateUser }) {
           "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Inter', system-ui, sans-serif"
       }}
     >
-      {/* 1. Left Sticky Sidebar (Logo Aplikasi di Kiri Atas) */}
+      {/* 1. Left Sticky Sidebar */}
       <FasilSidebar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
-        user={user}
-        onLogout={onLogout}
         emergencyCount={2}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
       {/* 2. Main Content Area */}
@@ -104,27 +105,19 @@ export default function FasilContainer({ user, onLogout, onUpdateUser }) {
           flexDirection: "column",
           minWidth: 0,
           overflowY: "auto",
-          height: "100vh"
+          minHeight: "100vh"
         }}
       >
-        {/* Top Header: Profil Fasilitator di Kanan Atas */}
+        {/* Top Header */}
         <RoleTopHeader
           user={user}
           setActiveTab={setActiveTab}
           onLogout={onLogout}
           currentTabLabel={tabLabels[activeTab]}
+          onToggleMobileMenu={() => setMobileMenuOpen(true)}
         />
 
-        <main
-          style={{
-            flex: 1,
-            padding: "28px 36px 60px 36px",
-            maxWidth: "1280px",
-            width: "100%",
-            margin: "0 auto",
-            boxSizing: "border-box"
-          }}
-        >
+        <main className="role-main-content">
           {/* Notification Toast */}
           {sessionToast && (
             <div
@@ -186,7 +179,7 @@ export default function FasilContainer({ user, onLogout, onUpdateUser }) {
       <SessionSettingModal
         isOpen={sessionModalOpen}
         onClose={() => setSessionModalOpen(false)}
-        initialConfig={sessionConfig}
+        sessionConfig={sessionConfig}
         onSave={handleSaveSession}
         isSaving={isSavingSession}
       />
