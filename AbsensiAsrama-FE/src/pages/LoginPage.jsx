@@ -119,48 +119,45 @@ export default function LoginPage({ onLogin }) {
         return;
       }
 
-      // 2. Jika email dan password cocok dengan akun demo (password: 'asrama')
-      const demoMatch = demoAccounts.find((a) => a.email.toLowerCase() === email.trim().toLowerCase());
-      if (demoMatch && (password === "asrama" || !res.ok)) {
-        onLogin(demoMatch.user);
-        return;
-      }
+      const demoMatch = demoAccounts.find(
+        (a) => a.email.toLowerCase() === email.trim().toLowerCase()
+      );
 
-      if (res.status === 401) {
-        const isDemoEmail = demoAccounts.some((a) => a.email.toLowerCase() === email.toLowerCase());
-        if (isDemoEmail && res.data?.message?.includes("tidak terdaftar")) {
-          try {
-            const seedRes = await seedDemoAccounts();
-            if (seedRes.ok) {
-              const retryRes = await loginUser(email, password);
-              if (retryRes.ok && retryRes.data?.user) {
-                onLogin(retryRes.data.user);
-                return;
-              }
+      // 2. Jika akun demo belum di-seed ke database, seed lalu coba login ulang
+      if (res.status === 401 && demoMatch && res.data?.message?.includes("tidak terdaftar")) {
+        try {
+          const seedRes = await seedDemoAccounts();
+          if (seedRes.ok) {
+            const retryRes = await loginUser(email, password);
+            if (retryRes.ok && retryRes.data?.user) {
+              onLogin(retryRes.data.user);
+              return;
             }
-          } catch {}
-          if (demoMatch) {
-            onLogin(demoMatch.user);
+            setErrorMessage(retryRes.data?.message || "Kata sandi yang Anda masukkan salah.");
             return;
           }
-        }
+        } catch {}
+      }
 
+      // 3. Tolak login jika status 400/401 (password salah atau akun tidak terdaftar)
+      if (res.status === 400 || res.status === 401) {
         setErrorMessage(res.data?.message || "Email atau password salah.");
         return;
       }
 
-      // 3. Fallback jika backend offline / database error
-      if (demoMatch) {
+      // 4. Fallback hanya jika server error (5xx) dan cocok akun demo dengan password valid
+      if (demoMatch && password === "asrama") {
         onLogin(demoMatch.user);
         return;
       }
 
       setErrorMessage(res.data?.message || "Tidak dapat login. Pastikan akun terdaftar di sistem.");
     } catch (err) {
-      const demoMatch = demoAccounts.find((a) => a.email.toLowerCase() === email.trim().toLowerCase())
-        || demoAccounts.find((a) => a.roleKey === selectedRole)
-        || demoAccounts[0];
-      if (password === "asrama" || !password) {
+      // Fallback hanya saat backend offline dan menggunakan akun demo dengan password yang sesuai
+      const demoMatch = demoAccounts.find(
+        (a) => a.email.toLowerCase() === email.trim().toLowerCase()
+      );
+      if (demoMatch && password === "asrama") {
         onLogin(demoMatch.user);
       } else {
         setErrorMessage("Gagal terhubung ke backend: " + (err.message || "Server offline"));
