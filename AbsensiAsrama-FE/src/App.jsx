@@ -77,7 +77,7 @@ function App() {
     presensi: "Presensi Mandiri",
     izin: "Perizinan Mahasiswa",
     riwayat: "Riwayat Presensi",
-    profil: "Pengaturan Profil"
+    profil: "Pengaturan"
   };
 
   // Penghuni Portal View with Curved Scooped Sidebar

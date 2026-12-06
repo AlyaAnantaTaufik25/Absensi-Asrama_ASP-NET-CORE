@@ -26,6 +26,8 @@ export default function KeluarMasukPage() {
   // Modals
   const [guestModalOpen, setGuestModalOpen] = useState(false);
   const [nightModalOpen, setNightModalOpen] = useState(false);
+  const [selectedGuestResidentId, setSelectedGuestResidentId] = useState("");
+  const [selectedNightResidentId, setSelectedNightResidentId] = useState("");
 
   const [newGuest, setNewGuest] = useState({
     guestName: "",
@@ -138,7 +140,10 @@ export default function KeluarMasukPage() {
 
   const handleAddNightLog = async (e) => {
     e.preventDefault();
-    if (!newNightLog.namaSantri.trim()) return;
+    if (!newNightLog.namaSantri.trim()) {
+      showToast("Silakan pilih mahasiswa terlebih dahulu.", "warning");
+      return;
+    }
     if (!newNightLog.nim.trim() || !newNightLog.kamar.trim()) {
       showToast("NIM dan Nomor Kamar mahasiswa wajib diisi.", "warning");
       return;
@@ -190,12 +195,17 @@ export default function KeluarMasukPage() {
       alasan: "Keperluan mendesak / kegiatan kampus",
       jamKeluar: ""
     });
+    setSelectedNightResidentId("");
     setNightModalOpen(false);
   };
 
   const handleAddGuest = async (e) => {
     e.preventDefault();
     if (!newGuest.guestName.trim()) return;
+    if (!newGuest.residentName.trim()) {
+      showToast("Silakan pilih mahasiswa yang dikunjungi terlebih dahulu.", "warning");
+      return;
+    }
 
     const currentTime = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB";
 
@@ -242,6 +252,7 @@ export default function KeluarMasukPage() {
       kamar: "",
       notes: ""
     });
+    setSelectedGuestResidentId("");
     setGuestModalOpen(false);
   };
 
@@ -678,46 +689,54 @@ export default function KeluarMasukPage() {
                 />
               </div>
 
-              {residentOptions.length > 0 && (
-                <div>
-                  <label style={{ display: "block", fontSize: "13px", fontWeight: "600", color: "#1c1c1e", marginBottom: "6px" }}>
-                    Pilih Mahasiswa yang Dikunjungi (Opsional)
-                  </label>
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      const sel = residentOptions.find((r) => String(r.idUser) === e.target.value);
-                      if (sel) {
-                        setNewGuest((prev) => ({
-                          ...prev,
-                          residentName: sel.nama || "",
-                          nimMahasiswa: sel.nim || "",
-                          kamar: sel.nomorKamar || ""
-                        }));
-                      }
-                    }}
-                    style={{
-                      width: "100%",
-                      padding: "10px 14px",
-                      borderRadius: "12px",
-                      border: "1px solid #e5e5ea",
-                      fontSize: "13.5px",
-                      fontFamily: fontStack,
-                      outline: "none",
-                      backgroundColor: "#f8fafc",
-                      color: "#1c1c1e",
-                      boxSizing: "border-box"
-                    }}
-                  >
-                    <option value="">-- Pilih cepat dari daftar penghuni --</option>
-                    {residentOptions.map((r) => (
-                      <option key={r.idUser} value={r.idUser}>
-                        {r.nama} ({r.nim}) — Kamar {r.nomorKamar || "-"}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+              <div>
+                <label style={{ display: "block", fontSize: "13px", fontWeight: "600", color: "#1c1c1e", marginBottom: "6px" }}>
+                  Pilih Mahasiswa yang Dikunjungi *
+                </label>
+                <select
+                  required
+                  value={selectedGuestResidentId}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSelectedGuestResidentId(val);
+                    const sel = residentOptions.find((r) => String(r.idUser) === val);
+                    if (sel) {
+                      setNewGuest((prev) => ({
+                        ...prev,
+                        residentName: sel.nama || "",
+                        nimMahasiswa: sel.nim || "",
+                        kamar: sel.nomorKamar || ""
+                      }));
+                    } else {
+                      setNewGuest((prev) => ({
+                        ...prev,
+                        residentName: "",
+                        nimMahasiswa: "",
+                        kamar: ""
+                      }));
+                    }
+                  }}
+                  style={{
+                    width: "100%",
+                    padding: "10px 14px",
+                    borderRadius: "12px",
+                    border: "1px solid #e5e5ea",
+                    fontSize: "13.5px",
+                    fontFamily: fontStack,
+                    outline: "none",
+                    backgroundColor: "#f8fafc",
+                    color: "#1c1c1e",
+                    boxSizing: "border-box"
+                  }}
+                >
+                  <option value="">-- Pilih Mahasiswa --</option>
+                  {residentOptions.map((r) => (
+                    <option key={r.idUser} value={r.idUser}>
+                      {r.nama} ({r.nim}) — Kamar {r.nomorKamar || "-"}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               <div className="mobile-stack-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                 <div>
@@ -726,9 +745,9 @@ export default function KeluarMasukPage() {
                   </label>
                   <input
                     type="text"
+                    readOnly
                     value={newGuest.nimMahasiswa}
-                    onChange={(e) => setNewGuest({ ...newGuest, nimMahasiswa: e.target.value })}
-                    placeholder="Contoh: 2311523005"
+                    placeholder="Terisi otomatis"
                     style={{
                       width: "100%",
                       padding: "10px 14px",
@@ -738,7 +757,7 @@ export default function KeluarMasukPage() {
                       fontFamily: fontStack,
                       outline: "none",
                       backgroundColor: "#f2f2f7",
-                      color: "#1c1c1e",
+                      color: "#475569",
                       boxSizing: "border-box"
                     }}
                   />
@@ -749,9 +768,9 @@ export default function KeluarMasukPage() {
                   </label>
                   <input
                     type="text"
+                    readOnly
                     value={newGuest.kamar}
-                    onChange={(e) => setNewGuest({ ...newGuest, kamar: e.target.value })}
-                    placeholder="Contoh: HJ-302"
+                    placeholder="Terisi otomatis"
                     style={{
                       width: "100%",
                       padding: "10px 14px",
@@ -761,36 +780,11 @@ export default function KeluarMasukPage() {
                       fontFamily: fontStack,
                       outline: "none",
                       backgroundColor: "#f2f2f7",
-                      color: "#1c1c1e",
+                      color: "#475569",
                       boxSizing: "border-box"
                     }}
                   />
                 </div>
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: "13px", fontWeight: "600", color: "#1c1c1e", marginBottom: "6px" }}>
-                  Nama Mahasiswa yang Dikunjungi
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newGuest.residentName}
-                  onChange={(e) => setNewGuest({ ...newGuest, residentName: e.target.value })}
-                  placeholder="Contoh: Alya Ananta"
-                  style={{
-                    width: "100%",
-                    padding: "10px 14px",
-                    borderRadius: "12px",
-                    border: "1px solid #e5e5ea",
-                    fontSize: "13.5px",
-                    fontFamily: fontStack,
-                    outline: "none",
-                    backgroundColor: "#f2f2f7",
-                    color: "#1c1c1e",
-                    boxSizing: "border-box"
-                  }}
-                />
               </div>
 
               <div>
@@ -891,72 +885,54 @@ export default function KeluarMasukPage() {
             </div>
 
             <form onSubmit={handleAddNightLog} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-              {residentOptions.length > 0 && (
-                <div>
-                  <label style={{ display: "block", fontSize: "12px", fontWeight: "600", color: "#1c1c1e", marginBottom: "6px" }}>
-                    Pilih Mahasiswa (Otomatis Isi NIM & Kamar)
-                  </label>
-                  <select
-                    value=""
-                    onChange={(e) => {
-                      const sel = residentOptions.find((r) => String(r.idUser) === e.target.value);
-                      if (sel) {
-                        setNewNightLog((prev) => ({
-                          ...prev,
-                          namaSantri: sel.nama || "",
-                          nim: sel.nim || "",
-                          kamar: sel.nomorKamar || ""
-                        }));
-                      }
-                    }}
-                    style={{
-                      width: "100%",
-                      height: "42px",
-                      padding: "0 12px",
-                      borderRadius: "12px",
-                      border: "1px solid #e5e5ea",
-                      fontSize: "13px",
-                      fontFamily: fontStack,
-                      outline: "none",
-                      backgroundColor: "#f8fafc",
-                      color: "#1c1c1e",
-                      boxSizing: "border-box"
-                    }}
-                  >
-                    <option value="">-- Pilih dari daftar mahasiswa --</option>
-                    {residentOptions.map((r) => (
-                      <option key={r.idUser} value={r.idUser}>
-                        {r.nama} ({r.nim}) — Kamar {r.nomorKamar || "-"}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
               <div>
                 <label style={{ display: "block", fontSize: "12px", fontWeight: "600", color: "#1c1c1e", marginBottom: "6px" }}>
-                  Nama Mahasiswa *
+                  Pilih Mahasiswa *
                 </label>
-                <input
-                  type="text"
+                <select
                   required
-                  placeholder="Nama lengkap mahasiswa"
-                  value={newNightLog.namaSantri}
-                  onChange={(e) => setNewNightLog({ ...newNightLog, namaSantri: e.target.value })}
+                  value={selectedNightResidentId}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSelectedNightResidentId(val);
+                    const sel = residentOptions.find((r) => String(r.idUser) === val);
+                    if (sel) {
+                      setNewNightLog((prev) => ({
+                        ...prev,
+                        namaSantri: sel.nama || "",
+                        nim: sel.nim || "",
+                        kamar: sel.nomorKamar || ""
+                      }));
+                    } else {
+                      setNewNightLog((prev) => ({
+                        ...prev,
+                        namaSantri: "",
+                        nim: "",
+                        kamar: ""
+                      }));
+                    }
+                  }}
                   style={{
                     width: "100%",
                     height: "42px",
-                    padding: "0 14px",
+                    padding: "0 12px",
                     borderRadius: "12px",
                     border: "1px solid #e5e5ea",
-                    fontSize: "13.5px",
+                    fontSize: "13px",
                     fontFamily: fontStack,
                     outline: "none",
-                    backgroundColor: "#f2f2f7",
+                    backgroundColor: "#f8fafc",
                     color: "#1c1c1e",
                     boxSizing: "border-box"
                   }}
-                />
+                >
+                  <option value="">-- Pilih Mahasiswa --</option>
+                  {residentOptions.map((r) => (
+                    <option key={r.idUser} value={r.idUser}>
+                      {r.nama} ({r.nim}) — Kamar {r.nomorKamar || "-"}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="mobile-stack-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
@@ -967,9 +943,9 @@ export default function KeluarMasukPage() {
                   <input
                     type="text"
                     required
-                    placeholder="Contoh: 2311523005"
+                    readOnly
+                    placeholder="Terisi otomatis"
                     value={newNightLog.nim}
-                    onChange={(e) => setNewNightLog({ ...newNightLog, nim: e.target.value })}
                     style={{
                       width: "100%",
                       height: "42px",
@@ -980,7 +956,7 @@ export default function KeluarMasukPage() {
                       fontFamily: fontStack,
                       outline: "none",
                       backgroundColor: "#f2f2f7",
-                      color: "#1c1c1e",
+                      color: "#475569",
                       boxSizing: "border-box"
                     }}
                   />
@@ -993,9 +969,9 @@ export default function KeluarMasukPage() {
                   <input
                     type="text"
                     required
-                    placeholder="Contoh: HJ-302"
+                    readOnly
+                    placeholder="Terisi otomatis"
                     value={newNightLog.kamar}
-                    onChange={(e) => setNewNightLog({ ...newNightLog, kamar: e.target.value })}
                     style={{
                       width: "100%",
                       height: "42px",
@@ -1006,7 +982,7 @@ export default function KeluarMasukPage() {
                       fontFamily: fontStack,
                       outline: "none",
                       backgroundColor: "#f2f2f7",
-                      color: "#1c1c1e",
+                      color: "#475569",
                       boxSizing: "border-box"
                     }}
                   />

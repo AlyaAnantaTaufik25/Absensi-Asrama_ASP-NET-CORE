@@ -5,7 +5,7 @@ import {
   BarChart3,
   FileText,
   DoorOpen,
-  User,
+  Settings,
   X
 } from "lucide-react";
 import "../penghuni/PenghuniSidebar.css";
@@ -24,7 +24,7 @@ export default function FasilSidebar({
     { id: "keluar-masuk", label: "Keluar Masuk", icon: DoorOpen },
     { id: "rekap", label: "Rekap Kehadiran", icon: BarChart3 },
     { id: "laporan", label: "Event / Acara", icon: FileText },
-    { id: "profil", label: "Profil Saya", icon: User }
+    { id: "profil", label: "Pengaturan", icon: Settings }
   ];
 
   const handleSelectTab = (id) => {

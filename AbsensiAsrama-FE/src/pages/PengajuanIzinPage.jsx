@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
   Download,
+  FileSpreadsheet,
+  Printer,
   Plus,
   Search,
   ChevronDown,
@@ -27,7 +29,7 @@ import {
   API_BASE_URL
 } from "../services/api";
 import { showToast } from "../utils/toast";
-import { downloadCSV } from "../utils/exportUtils";
+import { downloadExcelHtml, printOfficialDocument } from "../utils/exportUtils";
 import { getTodayLocalISO } from "../utils/dateUtils";
 
 export default function PengajuanIzinPage({ user }) {
@@ -45,11 +47,7 @@ export default function PengajuanIzinPage({ user }) {
   const [jenisIzin, setJenisIzin] = useState("sakit");
   const [startDate, setStartDate] = useState(todayStr);
   const [endDate, setEndDate] = useState(todayStr);
-  const [selectedSessions, setSelectedSessions] = useState({
-    subuh: false,
-    magrib: true,
-    penuh: false
-  });
+  const [waktuIzin, setWaktuIzin] = useState("Seharian Full"); // "Seharian Full" | "Sesi Subuh (Pagi)" | "Sesi Malam"
   const [reason, setReason] = useState("");
   const [attachedFile, setAttachedFile] = useState(null);
   const [selectedRawFile, setSelectedRawFile] = useState(null);
@@ -85,9 +83,8 @@ export default function PengajuanIzinPage({ user }) {
                     year: "numeric"
                   })
                 : "-",
-              subRentang: "Sesi Izin Terdaftar",
+              waktuIzin: item.waktuIzin || "Seharian Full",
               alasan: item.alasan || "Pengajuan Perizinan",
-              subAlasan: `NIM: ${item.nim || "-"}`,
               dokumen: item.fileBukti || "",
               hasFile: Boolean(item.fileBukti),
               status: item.status || "Menunggu Konfirmasi",
@@ -103,13 +100,6 @@ export default function PengajuanIzinPage({ user }) {
     }
     loadIzin();
   }, [user]);
-
-  const handleToggleSession = (key) => {
-    setSelectedSessions((prev) => ({
-      ...prev,
-      [key]: !prev[key]
-    }));
-  };
 
   const handleFormSubmit = async (e) => {
     e.preventDefault();
@@ -142,7 +132,8 @@ export default function PengajuanIzinPage({ user }) {
         nim: user?.nim || "2311523005",
         tanggal: startDate ? new Date(startDate) : new Date(),
         alasan: `${jenisIzin === "sakit" ? "Sakit: " : "Izin: "}${reason}`,
-        fileBukti: finalFileName
+        fileBukti: finalFileName,
+        waktuIzin
       });
 
       if (!result.ok) {
@@ -166,9 +157,8 @@ export default function PengajuanIzinPage({ user }) {
                   year: "numeric"
                 })
               : "-",
-            subRentang: selectedSessions.penuh ? "Penuh / Bermalam" : "Sesi Presensi",
+            waktuIzin: item.waktuIzin || waktuIzin || "Seharian Full",
             alasan: item.alasan || "Pengajuan Perizinan",
-            subAlasan: `NIM: ${item.nim || "-"}`,
             dokumen: item.fileBukti || "",
             hasFile: Boolean(item.fileBukti),
             status: item.status || "Menunggu Konfirmasi",
@@ -226,20 +216,67 @@ export default function PengajuanIzinPage({ user }) {
       showToast("Tidak ada data riwayat perizinan untuk diunduh.", "warning");
       return;
     }
-    const headers = ["No", "NIM", "Jenis Izin", "Rentang Tanggal", "Sesi / Durasi", "Alasan", "Berkas Lampiran", "Status Pengajuan"];
+    const headers = ["No", "NIM", "Jenis Izin", "Tanggal", "Waktu Izin", "Alasan", "Berkas Lampiran", "Status Pengajuan"];
     const rows = filteredList.map((item, idx) => [
       idx + 1,
       user?.nim || "2311523005",
       item.jenis,
       item.rentang,
-      item.subRentang,
+      item.waktuIzin || "Seharian Full",
       item.alasan,
-      item.dokumen,
+      item.dokumen || "-",
       item.status
     ]);
     const cleanNim = (user?.nim || "2311523005").replace(/\s+/g, "_");
-    downloadCSV(`Rekap_Perizinan_${cleanNim}_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
-    showToast("Rekap riwayat perizinan berhasil diunduh.", "success");
+    downloadExcelHtml(
+      `Laporan_Perizinan_${cleanNim}_${new Date().toISOString().slice(0, 10)}.xls`,
+      "LAPORAN REKAPITULASI PERIZINAN MAHASISWA ASRAMA",
+      headers,
+      rows,
+      {
+        subtitle: "Rekap Riwayat Pengajuan Izin & Sakit Penghuni UPT Asrama Mahasiswa Universitas Andalas",
+        metaInfo: [
+          { label: "Nama Mahasiswa", value: user?.displayName || user?.nama || user?.name || "Mahasiswa" },
+          { label: "NIM", value: user?.nim || "-" },
+          { label: "Gedung / Kamar", value: `${user?.building || user?.namaGedung || "Asrama"} · ${user?.room || user?.nomorKamar || "-"}` },
+          { label: "Ringkasan Permohonan", value: `${totalPengajuan} Total · ${countDisetujui} Disetujui · ${countReview} Menunggu · ${countDitolak} Ditolak` }
+        ],
+        summaryRow: ["-", "-", "TOTAL DATA", `${filteredList.length} Permohonan`, "-", `Sakit: ${countSakit} | Izin: ${countIzin}`, "-", `Disetujui: ${countDisetujui}`],
+        signerName: "Fasilitator Asrama",
+        signerRole: "Pengelola Asrama Mahasiswa Unand"
+      }
+    );
+  };
+
+  const handlePrintIzinPDF = () => {
+    if (filteredList.length === 0) {
+      showToast("Tidak ada data riwayat perizinan untuk dicetak.", "warning");
+      return;
+    }
+    const headers = ["Jenis", "Tanggal", "Waktu Izin", "Alasan / Keterangan", "Lampiran", "Status"];
+    const rows = filteredList.map((item) => [
+      item.jenis,
+      item.rentang,
+      item.waktuIzin || "Seharian Full",
+      item.alasan,
+      item.dokumen || "-",
+      item.status
+    ]);
+    printOfficialDocument({
+      title: "LAPORAN REKAPITULASI PERIZINAN MAHASISWA",
+      subtitle: "Riwayat Pengajuan Izin & Sakit Penghuni Asrama Universitas Andalas",
+      metaInfo: [
+        { label: "Nama Mahasiswa", value: user?.displayName || user?.nama || user?.name || "Mahasiswa" },
+        { label: "NIM", value: user?.nim || "-" },
+        { label: "Gedung / Kamar", value: `${user?.building || user?.namaGedung || "Asrama"} · ${user?.room || user?.nomorKamar || "-"}` },
+        { label: "Ringkasan Permohonan", value: `${totalPengajuan} Total · ${countDisetujui} Disetujui · ${countReview} Menunggu · ${countDitolak} Ditolak` }
+      ],
+      headers,
+      rows,
+      summaryRow: ["TOTAL", `${filteredList.length} Pengajuan`, "-", `Sakit: ${countSakit} | Izin: ${countIzin}`, "-", `Disetujui: ${countDisetujui}`],
+      signerName: "Fasilitator Asrama",
+      signerRole: "Pengelola Asrama Mahasiswa Unand"
+    });
   };
 
   return (
@@ -295,7 +332,28 @@ export default function PengajuanIzinPage({ user }) {
           </div>
         </div>
 
-        <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+        <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={handlePrintIzinPDF}
+            style={{
+              backgroundColor: "#f2f2f7",
+              border: "1px solid #e5e5ea",
+              color: "#1c1c1e",
+              fontWeight: "600",
+              fontSize: "13px",
+              padding: "9px 16px",
+              borderRadius: "12px",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              cursor: "pointer"
+            }}
+          >
+            <Printer size={15} color="#007aff" />
+            <span>Cetak PDF</span>
+          </button>
+
           <button
             type="button"
             onClick={handleDownloadRekapIzin}
@@ -314,8 +372,8 @@ export default function PengajuanIzinPage({ user }) {
               boxShadow: "0 1px 3px rgba(0,0,0,0.03)"
             }}
           >
-            <Download size={15} color="#007aff" />
-            <span>Unduh Rekap</span>
+            <FileSpreadsheet size={15} color="#007aff" />
+            <span>Unduh Rekap (.xls)</span>
           </button>
 
           <button
@@ -628,6 +686,9 @@ export default function PengajuanIzinPage({ user }) {
                   TANGGAL
                 </th>
                 <th style={{ padding: "12px 14px", fontSize: "11px", fontWeight: "600", color: "#8e8e93", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                  WAKTU IZIN
+                </th>
+                <th style={{ padding: "12px 14px", fontSize: "11px", fontWeight: "600", color: "#8e8e93", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                   ALASAN / KETERANGAN
                 </th>
                 <th style={{ padding: "12px 14px", fontSize: "11px", fontWeight: "600", color: "#8e8e93", textTransform: "uppercase", letterSpacing: "0.5px" }}>
@@ -641,7 +702,7 @@ export default function PengajuanIzinPage({ user }) {
             <tbody>
               {filteredList.length === 0 ? (
                 <tr>
-                  <td colSpan={5} style={{ textAlign: "center", padding: "48px 16px", color: "#8e8e93" }}>
+                  <td colSpan={6} style={{ textAlign: "center", padding: "48px 16px", color: "#8e8e93" }}>
                     <FileText size={36} style={{ margin: "0 auto 10px", color: "#c7c7cc" }} />
                     <div style={{ fontSize: "14px", fontWeight: "600", color: "#1c1c1e" }}>
                       Belum Ada Permohonan Izin
@@ -687,7 +748,34 @@ export default function PengajuanIzinPage({ user }) {
                       <div style={{ fontSize: "13px", fontWeight: "600", color: "#1c1c1e" }}>
                         {item.rentang}
                       </div>
-                      <div style={{ fontSize: "11.5px", color: "#8e8e93" }}>{item.subRentang}</div>
+                    </td>
+
+                    {/* Waktu Izin */}
+                    <td style={{ padding: "14px" }}>
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          padding: "4px 10px",
+                          borderRadius: "10px",
+                          fontSize: "11.5px",
+                          fontWeight: "600",
+                          backgroundColor:
+                            (item.waktuIzin || "").toLowerCase().includes("full") ||
+                            (item.waktuIzin || "").toLowerCase().includes("seharian")
+                              ? "rgba(88, 86, 214, 0.1)"
+                              : "rgba(0, 122, 255, 0.1)",
+                          color:
+                            (item.waktuIzin || "").toLowerCase().includes("full") ||
+                            (item.waktuIzin || "").toLowerCase().includes("seharian")
+                              ? "#5856d6"
+                              : "#007aff"
+                        }}
+                      >
+                        <Clock size={12} />
+                        {item.waktuIzin || "Seharian Full"}
+                      </span>
                     </td>
 
                     {/* Alasan */}
@@ -695,7 +783,6 @@ export default function PengajuanIzinPage({ user }) {
                       <div style={{ fontSize: "13px", fontWeight: "600", color: "#1c1c1e" }}>
                         {item.alasan}
                       </div>
-                      <div style={{ fontSize: "11.5px", color: "#8e8e93" }}>{item.subAlasan}</div>
                     </td>
 
                     {/* Dokumen Bukti */}
@@ -986,6 +1073,45 @@ export default function PengajuanIzinPage({ user }) {
                       boxSizing: "border-box"
                     }}
                   />
+                </div>
+              </div>
+
+              {/* Waktu Izin (Seharian Full / Salah Satu Sesi) */}
+              <div>
+                <label style={{ display: "block", fontSize: "12px", fontWeight: "600", color: "#475569", marginBottom: "8px" }}>
+                  Waktu / Cakupan Sesi Izin
+                </label>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "8px" }}>
+                  {[
+                    { value: "Seharian Full", title: "Seharian Full", sub: "Subuh & Malam" },
+                    { value: "Sesi Subuh (Pagi)", title: "Sesi Subuh", sub: "Pagi saja" },
+                    { value: "Sesi Malam", title: "Sesi Malam", sub: "Maghrib & Isya" }
+                  ].map((opt) => {
+                    const active = waktuIzin === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setWaktuIzin(opt.value)}
+                        style={{
+                          border: active ? "2px solid #2563eb" : "1px solid #e2e8f0",
+                          backgroundColor: active ? "#eff6ff" : "#ffffff",
+                          borderRadius: "12px",
+                          padding: "10px 8px",
+                          cursor: "pointer",
+                          textAlign: "center",
+                          transition: "all 0.15s ease"
+                        }}
+                      >
+                        <div style={{ fontSize: "12.5px", fontWeight: "700", color: active ? "#1d4ed8" : "#0f172a" }}>
+                          {opt.title}
+                        </div>
+                        <div style={{ fontSize: "10.5px", color: active ? "#3b82f6" : "#64748b", marginTop: "2px" }}>
+                          {opt.sub}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1291,7 +1417,7 @@ export default function PengajuanIzinPage({ user }) {
               })()}
             </div>
 
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <div style={{ display: "flex", justifyContent: "flex-start", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
               <a
                 href={previewDoc.url}
                 target="_blank"
@@ -1313,26 +1439,6 @@ export default function PengajuanIzinPage({ user }) {
               >
                 <Download size={14} /> Unduh / Buka di Tab Baru
               </a>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (previewDoc.isLocalBlob && previewDoc.url) URL.revokeObjectURL(previewDoc.url);
-                  setPreviewDoc(null);
-                }}
-                style={{
-                  padding: "9px 18px",
-                  borderRadius: "10px",
-                  border: "none",
-                  backgroundColor: "#007aff",
-                  color: "#ffffff",
-                  fontSize: "13px",
-                  fontWeight: "600",
-                  cursor: "pointer"
-                }}
-              >
-                Tutup Preview
-              </button>
             </div>
           </div>
         </div>

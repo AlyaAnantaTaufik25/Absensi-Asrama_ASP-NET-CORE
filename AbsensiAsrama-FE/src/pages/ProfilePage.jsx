@@ -22,7 +22,9 @@ import {
   ArrowUp,
   ArrowLeft,
   ArrowRight,
-  Check
+  Check,
+  Eye,
+  EyeOff
 } from "lucide-react";
 import { updateUser } from "../services/api";
 import { captureCenterSquareFromVideo } from "../utils/faceBiometric";
@@ -50,6 +52,7 @@ export default function ProfilePage({ user, onUpdateUser }) {
   const [cameraError, setCameraError] = useState("");
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
+  const streamRef = useRef(null);
 
   // Multi-Angle Biometric Scanning (Identifikasi Lengkap saat Pendaftaran Wajah Awal)
   const SCAN_ANGLES = useMemo(() => [
@@ -130,6 +133,9 @@ export default function ProfilePage({ user, onUpdateUser }) {
   const [isSaving, setIsSaving] = useState(false);
   const [successToast, setSuccessToast] = useState("");
   const [errorToast, setErrorToast] = useState("");
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const roleLabel =
     userRole === "admin"
@@ -156,19 +162,49 @@ export default function ProfilePage({ user, onUpdateUser }) {
       .toUpperCase() || "AA";
 
   // Camera Handlers for Face Biometric Registration
+  const stopCamera = useCallback(() => {
+    if (angleTimerRef.current) {
+      clearTimeout(angleTimerRef.current);
+      angleTimerRef.current = null;
+    }
+    if (countdownTimerRef.current) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+    setCountdown(null);
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setCameraStream(null);
+  }, []);
+
   const startCamera = async () => {
     setCameraError("");
     setTempCapturedFace(null);
     setIsScanningAngles(false);
     setCurrentAngleIndex(0);
     setCompletedAngles({ front: false, left: false, right: false, vertical: false });
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
     try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error("Browser tidak mendukung akses kamera.");
+      }
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 640 }, facingMode: "user" }
+        video: { width: { ideal: 640 }, height: { ideal: 640 }, facingMode: "user" },
+        audio: false
       });
+      streamRef.current = stream;
       setCameraStream(stream);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
+        await videoRef.current.play().catch(() => {});
       }
     } catch (err) {
       console.warn("Gagal mengakses kamera:", err);
@@ -176,18 +212,20 @@ export default function ProfilePage({ user, onUpdateUser }) {
     }
   };
 
-  const stopCamera = () => {
-    if (angleTimerRef.current) clearTimeout(angleTimerRef.current);
-    if (countdownTimerRef.current) {
-      clearInterval(countdownTimerRef.current);
-      countdownTimerRef.current = null;
+  // Pastikan stream kamera selalu terhubung ke elemen <video> di setiap langkah pemindaian
+  useEffect(() => {
+    if (!isCameraModalOpen || !cameraStream || !videoRef.current) return;
+    if (videoRef.current.srcObject !== cameraStream) {
+      videoRef.current.srcObject = cameraStream;
     }
-    setCountdown(null);
-    if (cameraStream) {
-      cameraStream.getTracks().forEach((track) => track.stop());
-      setCameraStream(null);
-    }
-  };
+    videoRef.current.play().catch(() => {});
+  }, [isCameraModalOpen, cameraStream, registrationStep, tempCapturedFace]);
+
+  useEffect(() => {
+    return () => {
+      stopCamera();
+    };
+  }, [stopCamera]);
 
   const handleOpenBiometricModal = () => {
     setIsCameraModalOpen(true);
@@ -210,15 +248,19 @@ export default function ProfilePage({ user, onUpdateUser }) {
 
   // Jepret frame saat ini dari video (crop persegi tengah agar konsisten dengan presensi)
   const snapFrame = () => {
-    if (videoRef.current) {
-      return captureCenterSquareFromVideo(videoRef.current, true, 480) || "simulated-registered-biometric";
+    if (videoRef.current && videoRef.current.videoWidth > 0) {
+      return captureCenterSquareFromVideo(videoRef.current, true, 480);
     }
-    return "simulated-registered-biometric";
+    return null;
   };
 
   // Langkah 1: Eksekusi ambil foto wajah depan
   const executeCaptureFrontFace = () => {
     const photo = snapFrame();
+    if (!photo) {
+      setCameraError("Kamera belum siap atau tidak aktif. Pastikan kamera menyala lalu coba lagi.");
+      return;
+    }
     frontFacePhotoRef.current = photo;
     setTempCapturedFace(photo);
     setCompletedAngles((prev) => ({ ...prev, front: true }));
@@ -349,7 +391,10 @@ export default function ProfilePage({ user, onUpdateUser }) {
       });
 
       setPasswordData({ password: "", confirmPassword: "" });
-      setSuccessToast("Kata sandi berhasil diperbarui!");
+      setShowNewPassword(false);
+      setShowConfirmPassword(false);
+      setIsPasswordModalOpen(false);
+      setSuccessToast("Kata sandi berhasil diperbarui secara aman!");
       setTimeout(() => setSuccessToast(""), 4000);
     } catch (err) {
       setErrorToast(err.message || "Gagal memperbarui kata sandi.");
@@ -936,8 +981,8 @@ export default function ProfilePage({ user, onUpdateUser }) {
         </div>
       </div>
 
-      {/* 4. iOS Inset Group: KEAMANAN & UBAH KATA SANDI (DAPAT DIUBAH USER) */}
-      <form onSubmit={handleSavePassword}>
+      {/* 4. iOS Inset Group: KEAMANAN & PRIVASI KATA SANDI */}
+      <div>
         <div
           style={{
             fontSize: "12px",
@@ -950,7 +995,7 @@ export default function ProfilePage({ user, onUpdateUser }) {
             userSelect: "none"
           }}
         >
-          Keamanan & Kata Sandi
+          Keamanan & Privasi Kata Sandi
         </div>
 
         <div
@@ -960,144 +1005,317 @@ export default function ProfilePage({ user, onUpdateUser }) {
             boxShadow: "0 1px 3px rgba(0, 0, 0, 0.05), 0 4px 12px rgba(0, 0, 0, 0.02)",
             overflow: "hidden",
             border: "1px solid rgba(0, 0, 0, 0.04)",
-            marginBottom: "16px"
+            padding: "16px 18px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            flexWrap: "wrap"
           }}
         >
-          {/* Row Input 1: Kata Sandi Baru */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              padding: "12px 18px",
-              borderBottom: "1px solid #f2f2f7"
-            }}
-          >
+          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
             <div
               style={{
-                width: "28px",
-                height: "28px",
-                borderRadius: "7px",
-                backgroundColor: "#ff9500",
+                width: "36px",
+                height: "36px",
+                borderRadius: "10px",
+                backgroundColor: "#f1f5f9",
+                border: "1px solid #e2e8f0",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                color: "#ffffff",
-                marginRight: "12px",
+                color: "#0f172a",
                 flexShrink: 0
               }}
             >
-              <KeyRound size={15} />
+              <Lock size={17} color="#007aff" />
             </div>
-            <span
-              style={{
-                fontSize: "14.5px",
-                fontWeight: "500",
-                color: "#000000",
-                width: "160px",
-                flexShrink: 0,
-                userSelect: "none"
-              }}
-            >
-              Kata Sandi Baru
-            </span>
-            <input
-              type="password"
-              value={passwordData.password}
-              onChange={(e) => setPasswordData({ ...passwordData, password: e.target.value })}
-              placeholder="Minimal 6 karakter"
-              style={{
-                flex: 1,
-                border: "none",
-                outline: "none",
-                fontSize: "14px",
-                color: "#000000",
-                backgroundColor: "transparent",
-                textAlign: "right"
-              }}
-            />
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <span style={{ fontSize: "14.5px", fontWeight: "600", color: "#000000" }}>
+                  Kata Sandi Akun
+                </span>
+                <span
+                  style={{
+                    fontSize: "10.5px",
+                    fontWeight: "700",
+                    color: "#059669",
+                    backgroundColor: "#ecfdf5",
+                    border: "1px solid #a7f3d0",
+                    padding: "2px 8px",
+                    borderRadius: "10px"
+                  }}
+                >
+                  Privasi Terlindungi
+                </span>
+              </div>
+              <div style={{ fontSize: "13px", color: "#64748b", letterSpacing: "2px", marginTop: "3px" }}>
+                ••••••••••••
+              </div>
+            </div>
           </div>
 
-          {/* Row Input 2: Konfirmasi Kata Sandi Baru */}
-          <div
+          <button
+            type="button"
+            onClick={() => {
+              setErrorToast("");
+              setPasswordData({ password: "", confirmPassword: "" });
+              setShowNewPassword(false);
+              setShowConfirmPassword(false);
+              setIsPasswordModalOpen(true);
+            }}
             style={{
-              display: "flex",
+              backgroundColor: "#0f172a",
+              color: "#ffffff",
+              border: "none",
+              borderRadius: "12px",
+              padding: "9px 16px",
+              fontSize: "13px",
+              fontWeight: "600",
+              display: "inline-flex",
               alignItems: "center",
-              padding: "12px 18px"
+              gap: "7px",
+              cursor: "pointer",
+              boxShadow: "0 2px 8px rgba(15, 23, 42, 0.16)"
             }}
           >
-            <div
-              style={{
-                width: "28px",
-                height: "28px",
-                borderRadius: "7px",
-                backgroundColor: "#34c759",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "#ffffff",
-                marginRight: "12px",
-                flexShrink: 0
-              }}
-            >
-              <Lock size={15} />
-            </div>
-            <span
-              style={{
-                fontSize: "14.5px",
-                fontWeight: "500",
-                color: "#000000",
-                width: "160px",
-                flexShrink: 0,
-                userSelect: "none"
-              }}
-            >
-              Konfirmasi Sandi
-            </span>
-            <input
-              type="password"
-              value={passwordData.confirmPassword}
-              onChange={(e) => setPasswordData({ ...passwordData, confirmPassword: e.target.value })}
-              placeholder="Ketik ulang kata sandi"
-              style={{
-                flex: 1,
-                border: "none",
-                outline: "none",
-                fontSize: "14px",
-                color: "#000000",
-                backgroundColor: "transparent",
-                textAlign: "right"
-              }}
-            />
-          </div>
+            <KeyRound size={14} />
+            <span>Ubah Kata Sandi</span>
+          </button>
         </div>
 
-        {/* Primary Action Button (iOS Style) */}
-        <button
-          type="submit"
-          disabled={isSaving}
+        <div
           style={{
-            width: "100%",
-            backgroundColor: "#007aff",
-            color: "#ffffff",
-            border: "none",
-            borderRadius: "14px",
-            padding: "14px 20px",
-            fontSize: "14.5px",
-            fontWeight: "600",
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "8px",
-            cursor: isSaving ? "not-allowed" : "pointer",
-            boxShadow: "0 4px 14px rgba(0, 122, 255, 0.28)",
-            transition: "all 0.15s ease",
-            opacity: isSaving ? 0.7 : 1
+            fontSize: "12px",
+            color: "#8e8e93",
+            paddingLeft: "16px",
+            paddingRight: "16px",
+            marginTop: "6px",
+            userSelect: "none"
           }}
         >
-          {isSaving ? <RefreshCw size={16} className="animate-spin" /> : <Save size={16} />}
-          <span>{isSaving ? "Menyimpan..." : "Simpan Perubahan"}</span>
-        </button>
-      </form>
+          Kolom pengisian sandi disembunyikan demi menjaga privasi layar Anda dari orang di sekitar.
+        </div>
+      </div>
+
+      {/* Modal Privasi Ubah Kata Sandi */}
+      {isPasswordModalOpen && (
+        <div
+          className="mynava-modal-overlay"
+          style={{ backdropFilter: "blur(10px)", backgroundColor: "rgba(15, 23, 42, 0.55)", zIndex: 1350 }}
+          onClick={() => setIsPasswordModalOpen(false)}
+        >
+          <div
+            className="mynava-modal-card"
+            style={{
+              maxWidth: "440px",
+              padding: "24px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "16px"
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <div
+                  style={{
+                    width: "36px",
+                    height: "36px",
+                    borderRadius: "10px",
+                    backgroundColor: "#eff6ff",
+                    color: "#007aff",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center"
+                  }}
+                >
+                  <ShieldCheck size={20} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: "16.5px", fontWeight: "700", color: "#0f172a", margin: 0 }}>
+                    Ubah Kata Sandi (Mode Privasi)
+                  </h3>
+                  <span style={{ fontSize: "12px", color: "#64748b" }}>
+                    Input disamarkan otomatis untuk keamanan akun
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="mynava-modal-close-btn"
+                onClick={() => setIsPasswordModalOpen(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                backgroundColor: "#f8fafc",
+                border: "1px solid #e2e8f0",
+                borderRadius: "12px",
+                padding: "10px 12px",
+                fontSize: "12px",
+                color: "#475569",
+                display: "flex",
+                alignItems: "center",
+                gap: "8px"
+              }}
+            >
+              <Lock size={15} color="#007aff" style={{ flexShrink: 0 }} />
+              <span>Pastikan tidak ada orang lain yang melihat layar perangkat Anda saat mengisi kata sandi baru.</span>
+            </div>
+
+            {errorToast && (
+              <div
+                style={{
+                  backgroundColor: "#fee2e2",
+                  border: "1px solid #fca5a5",
+                  color: "#b91c1c",
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  fontSize: "12.5px",
+                  fontWeight: "600",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "8px"
+                }}
+              >
+                <AlertCircle size={15} />
+                <span>{errorToast}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSavePassword} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+              <div>
+                <label style={{ display: "block", fontSize: "12.5px", fontWeight: "600", color: "#334155", marginBottom: "6px" }}>
+                  Kata Sandi Baru
+                </label>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    backgroundColor: "#f1f5f9",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: "12px",
+                    padding: "0 12px"
+                  }}
+                >
+                  <KeyRound size={15} color="#64748b" />
+                  <input
+                    type={showNewPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    value={passwordData.password}
+                    onChange={(e) => setPasswordData({ ...passwordData, password: e.target.value })}
+                    placeholder="Minimal 6 karakter"
+                    style={{
+                      flex: 1,
+                      border: "none",
+                      outline: "none",
+                      padding: "11px 10px",
+                      fontSize: "13.5px",
+                      color: "#0f172a",
+                      backgroundColor: "transparent"
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword((v) => !v)}
+                    style={{ background: "none", border: "none", cursor: "pointer", color: "#64748b", padding: "4px", display: "flex" }}
+                    title={showNewPassword ? "Sembunyikan sandi" : "Tampilkan sementara"}
+                  >
+                    {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "12.5px", fontWeight: "600", color: "#334155", marginBottom: "6px" }}>
+                  Konfirmasi Kata Sandi Baru
+                </label>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    backgroundColor: "#f1f5f9",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: "12px",
+                    padding: "0 12px"
+                  }}
+                >
+                  <Lock size={15} color="#64748b" />
+                  <input
+                    type={showConfirmPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    value={passwordData.confirmPassword}
+                    onChange={(e) => setPasswordData({ ...passwordData, confirmPassword: e.target.value })}
+                    placeholder="Ketik ulang kata sandi baru"
+                    style={{
+                      flex: 1,
+                      border: "none",
+                      outline: "none",
+                      padding: "11px 10px",
+                      fontSize: "13.5px",
+                      color: "#0f172a",
+                      backgroundColor: "transparent"
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((v) => !v)}
+                    style={{ background: "none", border: "none", cursor: "pointer", color: "#64748b", padding: "4px", display: "flex" }}
+                    title={showConfirmPassword ? "Sembunyikan sandi" : "Tampilkan sementara"}
+                  >
+                    {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "6px" }}>
+                <button
+                  type="button"
+                  onClick={() => setIsPasswordModalOpen(false)}
+                  style={{
+                    padding: "10px 16px",
+                    borderRadius: "12px",
+                    border: "1px solid #e2e8f0",
+                    backgroundColor: "#ffffff",
+                    color: "#475569",
+                    fontSize: "13px",
+                    fontWeight: "600",
+                    cursor: "pointer"
+                  }}
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  style={{
+                    backgroundColor: "#007aff",
+                    color: "#ffffff",
+                    border: "none",
+                    borderRadius: "12px",
+                    padding: "10px 20px",
+                    fontSize: "13px",
+                    fontWeight: "600",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "7px",
+                    cursor: isSaving ? "not-allowed" : "pointer",
+                    opacity: isSaving ? 0.7 : 1,
+                    boxShadow: "0 4px 12px rgba(0, 122, 255, 0.25)"
+                  }}
+                >
+                  {isSaving ? <RefreshCw size={15} className="animate-spin" /> : <Save size={15} />}
+                  <span>{isSaving ? "Menyimpan..." : "Simpan Kata Sandi"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Modal Pindai Biometrik Wajah iOS */}
       {isCameraModalOpen && (
@@ -1155,6 +1373,24 @@ export default function ProfilePage({ user, onUpdateUser }) {
                 justifyContent: "center"
               }}
             >
+              {/* Selalu mount <video> selama modal terbuka agar live feed tetap aktif saat langkah pindai kepala */}
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  transform: "scaleX(-1)",
+                  display:
+                    (registrationStep === "preview_front" || registrationStep === "done") && tempCapturedFace
+                      ? "none"
+                      : "block"
+                }}
+              />
+
               {(registrationStep === "preview_front" || registrationStep === "done") && tempCapturedFace ? (
                 <>
                   <img
@@ -1229,19 +1465,6 @@ export default function ProfilePage({ user, onUpdateUser }) {
                 </>
               ) : (
                 <>
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    style={{
-                      width: "100%",
-                      height: "100%",
-                      objectFit: "cover",
-                      transform: "scaleX(-1)"
-                    }}
-                  />
-
                   {/* Countdown Overlay 3.. 2.. 1.. */}
                   {countdown !== null && (
                     <div

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
   Calendar as CalendarIcon,
-  Download,
+  FileSpreadsheet,
+  Printer,
   Search,
   CheckCircle2,
   MapPin,
@@ -14,8 +15,9 @@ import {
   RotateCcw
 } from "lucide-react";
 import { getPresensi } from "../services/api";
-import { downloadCSV, printOfficialDocument } from "../utils/exportUtils";
+import { downloadExcelHtml, printOfficialDocument } from "../utils/exportUtils";
 import { showToast } from "../utils/toast";
+import { ASRAMA_LIST, calculateDistanceMeters } from "../utils/asramaConfig";
 
 export default function RiwayatPresensiPage({ user }) {
   const [searchQuery, setSearchQuery] = useState("");
@@ -58,6 +60,12 @@ export default function RiwayatPresensiPage({ user }) {
           ? data.filter((d) => (currentUserId && d.idUser === currentUserId) || (currentNim && d.nim === currentNim))
           : data;
 
+        // Cari titik koordinat pusat asrama terdekat / sesuai profil penghuni
+        const userBuilding = (user?.asrama || user?.namaGedung || user?.building || "").toLowerCase();
+        const preferredAsrama =
+          ASRAMA_LIST.find((a) => userBuilding && a.name.toLowerCase().includes(userBuilding)) ||
+          ASRAMA_LIST[0];
+
         const liveList = userRecords.map((item, idx) => {
           const sesiType = parseSessionType(item);
           const rawDate = item.tanggal || item.waktu || new Date();
@@ -65,6 +73,36 @@ export default function RiwayatPresensiPage({ user }) {
           const dateKey = !isNaN(dObj.getTime())
             ? `${dObj.getFullYear()}-${String(dObj.getMonth() + 1).padStart(2, "0")}-${String(dObj.getDate()).padStart(2, "0")}`
             : "2026-11-18";
+
+          // Hitung radius/jarak pengisian absen dalam meter
+          let radiusInfo = "— (Tanpa GPS)";
+          let radiusMeters = null;
+          if (item.latitude != null && item.longitude != null && (item.latitude !== 0 || item.longitude !== 0)) {
+            const distances = ASRAMA_LIST.map((a) =>
+              calculateDistanceMeters(item.latitude, item.longitude, a.lat, a.lng)
+            );
+            const prefDist = calculateDistanceMeters(
+              item.latitude,
+              item.longitude,
+              preferredAsrama.lat,
+              preferredAsrama.lng
+            );
+            const minDist = Math.min(...distances);
+            radiusMeters = prefDist <= 300 ? prefDist : minDist;
+            radiusInfo =
+              radiusMeters <= 150
+                ? `${radiusMeters} m (Dalam Radius)`
+                : `${radiusMeters} m (Luar Radius)`;
+          } else if (typeof item.keterangan === "string") {
+            const m = item.keterangan.match(/Jarak:\s*(\d+(?:\.\d+)?)\s*m/i);
+            if (m) {
+              radiusMeters = Math.round(parseFloat(m[1]));
+              radiusInfo =
+                radiusMeters <= 150
+                  ? `${radiusMeters} m (Dalam Radius)`
+                  : `${radiusMeters} m (Luar Radius)`;
+            }
+          }
 
           return {
             id: item.idPresensi || `live-${idx + 1}`,
@@ -85,11 +123,9 @@ export default function RiwayatPresensiPage({ user }) {
               : "-",
             sesi: sesiType === "pagi" ? "Absen Pagi" : "Absen Malam",
             sesiType,
-            lokasi: item.latitude
-              ? `Area Asrama (${item.latitude.toFixed(4)}, ${item.longitude.toFixed(4)})`
-              : "Area Asrama",
-            status: item.status || "Hadir",
-            keterangan: item.keterangan || (sesiType === "pagi" ? "Sesi Subuh tepat waktu" : "Sesi Malam tepat waktu")
+            radiusInfo,
+            radiusMeters,
+            status: item.status || "Hadir"
           };
         });
 
@@ -188,8 +224,9 @@ export default function RiwayatPresensiPage({ user }) {
   const filteredRecords = records.filter((rec) => {
     const matchSearch =
       rec.tanggal.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      rec.keterangan.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      rec.sesi.toLowerCase().includes(searchQuery.toLowerCase());
+      rec.radiusInfo.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      rec.sesi.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      rec.status.toLowerCase().includes(searchQuery.toLowerCase());
 
     const matchStatus =
       statusFilter === "Semua Status" || rec.status.toLowerCase() === statusFilter.toLowerCase();
@@ -211,23 +248,40 @@ export default function RiwayatPresensiPage({ user }) {
     return matchSearch && matchStatus && matchSession && matchDate && matchPeriod;
   });
 
-  const handleExportCSV = () => {
+  const handleExportExcel = () => {
     if (filteredRecords.length === 0) {
       showToast("Tidak ada data presensi untuk diunduh.", "warning");
       return;
     }
-    const headers = ["No", "Tanggal", "Waktu", "Sesi", "Status", "Lokasi", "Keterangan"];
+    const headers = ["No", "Tanggal", "Waktu", "Sesi", "Radius Pengisian Absen", "Status"];
     const rows = filteredRecords.map((r, i) => [
       i + 1,
       r.tanggal,
       r.waktu,
       r.sesi,
-      r.status,
-      r.lokasi,
-      r.keterangan
+      r.radiusInfo,
+      r.status
     ]);
     const cleanName = (user?.displayName || user?.nama || user?.name || "Mahasiswa").replace(/\s+/g, "_");
-    downloadCSV(`Riwayat_Presensi_${cleanName}_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+    downloadExcelHtml(
+      `Laporan_Riwayat_Presensi_${cleanName}_${new Date().toISOString().slice(0, 10)}.xls`,
+      "LAPORAN RIWAYAT PRESENSI MAHASISWA ASRAMA",
+      headers,
+      rows,
+      {
+        subtitle: "Laporan Riwayat Kehadiran Mandiri Penghuni UPT Asrama Mahasiswa Universitas Andalas",
+        metaInfo: [
+          { label: "Nama Mahasiswa", value: user?.displayName || user?.nama || user?.name || "Mahasiswa" },
+          { label: "NIM", value: user?.nim || "-" },
+          { label: "Gedung Asrama / Kamar", value: `${user?.building || user?.namaGedung || "Asrama"} · ${user?.room || user?.nomorKamar || "-"}` },
+          { label: "Periode / Filter", value: `${periodFilter}${selectedDate ? ` · Tanggal ${formatDisplayDate(selectedDate)}` : ""} · Status: ${statusFilter}` },
+          { label: "Ringkasan Kehadiran", value: `${totalHadirStat} Hadir · ${totalIzinStat} Izin · ${totalSakitStat} Sakit · ${totalAlphaStat} Alpha (Kepatuhan: ${kepatuhanPctStat}%)` }
+        ],
+        summaryRow: ["-", "RINGKASAN TOTAL", `${filteredRecords.length} Sesi`, "-", `Kepatuhan: ${kepatuhanPctStat}%`, `Hadir: ${totalHadirStat}`],
+        signerName: "Fasilitator Asrama",
+        signerRole: "Pengelola Asrama Mahasiswa Unand"
+      }
+    );
   };
 
   const handlePrintPDF = () => {
@@ -235,13 +289,13 @@ export default function RiwayatPresensiPage({ user }) {
       showToast("Tidak ada data presensi untuk dicetak.", "warning");
       return;
     }
-    const headers = ["Tanggal", "Waktu", "Sesi", "Status Kehadiran", "Keterangan"];
+    const headers = ["Tanggal", "Waktu", "Sesi", "Radius Pengisian Absen", "Status Kehadiran"];
     const rows = filteredRecords.map((r) => [
       r.tanggal,
       r.waktu,
       r.sesi,
-      r.status,
-      r.keterangan
+      r.radiusInfo,
+      r.status
     ]);
     printOfficialDocument({
       title: "REKAPITULASI RIWAYAT PRESENSI MAHASISWA",
@@ -313,11 +367,12 @@ export default function RiwayatPresensiPage({ user }) {
           </div>
         </div>
 
-        <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+        <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
           <button
-            onClick={handleExportCSV}
+            type="button"
+            onClick={handlePrintPDF}
             style={{
-              backgroundColor: "#ffffff",
+              backgroundColor: "#f2f2f7",
               border: "1px solid #e5e5ea",
               color: "#1c1c1e",
               fontWeight: "600",
@@ -328,12 +383,34 @@ export default function RiwayatPresensiPage({ user }) {
               alignItems: "center",
               gap: "7px",
               cursor: "pointer",
-              boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
               transition: "background-color 0.15s ease"
             }}
           >
-            <Download size={15} color="#007aff" />
-            <span>Unduh Laporan</span>
+            <Printer size={15} color="#007aff" />
+            <span>Cetak PDF</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            style={{
+              backgroundColor: "#007aff",
+              border: "none",
+              color: "#ffffff",
+              fontWeight: "600",
+              fontSize: "13px",
+              padding: "9px 16px",
+              borderRadius: "12px",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "7px",
+              cursor: "pointer",
+              boxShadow: "0 2px 8px rgba(0, 122, 255, 0.25)",
+              transition: "background-color 0.15s ease"
+            }}
+          >
+            <FileSpreadsheet size={15} />
+            <span>Unduh Laporan (.xls)</span>
           </button>
         </div>
       </div>
@@ -950,10 +1027,7 @@ export default function RiwayatPresensiPage({ user }) {
                   SESI
                 </th>
                 <th style={{ padding: "12px 14px", fontSize: "11px", fontWeight: "600", color: "#8e8e93", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  LOKASI / GEOFENCE
-                </th>
-                <th style={{ padding: "12px 14px", fontSize: "11px", fontWeight: "600", color: "#8e8e93", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  KETERANGAN
+                  RADIUS PENGISIAN ABSEN
                 </th>
                 <th style={{ padding: "12px 14px", fontSize: "11px", fontWeight: "600", color: "#8e8e93", textTransform: "uppercase", letterSpacing: "0.5px" }}>
                   STATUS
@@ -963,13 +1037,13 @@ export default function RiwayatPresensiPage({ user }) {
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={5} style={{ textAlign: "center", padding: "48px 16px", color: "#8e8e93" }}>
+                  <td colSpan={4} style={{ textAlign: "center", padding: "48px 16px", color: "#8e8e93" }}>
                     Memuat riwayat presensi...
                   </td>
                 </tr>
               ) : filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={5} style={{ textAlign: "center", padding: "48px 16px", color: "#8e8e93" }}>
+                  <td colSpan={4} style={{ textAlign: "center", padding: "48px 16px", color: "#8e8e93" }}>
                     <CalendarIcon size={36} style={{ margin: "0 auto 10px", color: "#c7c7cc" }} />
                     <div style={{ fontSize: "14px", fontWeight: "600", color: "#1c1c1e" }}>
                       {records.length === 0 ? "Belum Ada Catatan Presensi" : "Tidak Ada Data Riwayat Sesuai Filter"}
@@ -1045,17 +1119,12 @@ export default function RiwayatPresensiPage({ user }) {
                       </span>
                     </td>
 
-                    {/* Lokasi */}
+                    {/* Radius Pengisian Absen */}
                     <td style={{ padding: "14px" }}>
-                      <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12.5px", color: "#3a3a3c" }}>
-                        <MapPin size={13} color="#007aff" />
-                        <span>{item.lokasi}</span>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12.5px", fontWeight: "500", color: "#3a3a3c" }}>
+                        <MapPin size={13} color={item.radiusMeters != null && item.radiusMeters <= 150 ? "#10b981" : "#007aff"} />
+                        <span>{item.radiusInfo}</span>
                       </div>
-                    </td>
-
-                    {/* Keterangan */}
-                    <td style={{ padding: "14px" }}>
-                      <span style={{ fontSize: "13px", color: "#636366" }}>{item.keterangan}</span>
                     </td>
 
                     {/* Status Pill */}

@@ -387,7 +387,21 @@ app.MapGet("/api/presensi/rekap", async (
 
         if (x.User.Role.ToLower() == "penghuni" || x.User.Role.ToLower() == "mahasiswa")
         {
-            namaGedung = x.Gedung?.NamaGedung ?? "Asrama Hijau";
+            if (x.Gedung != null)
+            {
+                namaGedung = x.Gedung.NamaGedung;
+            }
+            else
+            {
+                var nk = (x.User.NomorKamar ?? "").ToUpperInvariant();
+                if (nk.StartsWith("OR")) namaGedung = "Asrama Orange";
+                else if (nk.StartsWith("RS")) namaGedung = "Asrama Roesma M. Sjaaf";
+                else if (nk.StartsWith("MP")) namaGedung = "Asrama Menpera";
+                else if (nk.StartsWith("PP")) namaGedung = "Asrama PUPERA 1";
+                else if (nk.StartsWith("RW")) namaGedung = "Asrama Rusunawa";
+                else if (nk.StartsWith("RPX")) namaGedung = "Asrama RPX";
+                else namaGedung = "Asrama Hijau";
+            }
             nomorLantai = x.Kamar?.Lantai ?? 1;
         }
         else if (x.User.Role.ToLower() == "fasil")
@@ -1134,13 +1148,16 @@ app.MapPost("/api/perizinan", async (CreatePerizinanRequest req, ApplicationDbCo
         }, statusCode: 422);
     }
 
+    var waktuIzin = string.IsNullOrWhiteSpace(req.WaktuIzin) ? "Seharian Full" : req.WaktuIzin.Trim();
+
     var izin = new Perizinan
     {
         Nim = user.Nim,
         Tanggal = req.Tanggal != default ? req.Tanggal : DateTime.Today,
         Alasan = req.Alasan,
         FileBukti = req.FileBukti,
-        Status = "Menunggu"
+        Status = "Menunggu",
+        WaktuIzin = waktuIzin
     };
     db.Perizinans.Add(izin);
     await db.SaveChangesAsync();
@@ -1169,7 +1186,7 @@ app.MapPut("/api/perizinan/{id:int}/status", async (int id, UpdatePerizinanStatu
     }
 
     // ----- Jika fasilitator menyetujui izin, otomatis ubah status presensi penghuni -----
-    // pada tanggal izin tersebut menjadi "Izin" atau "Sakit" (menggantikan Alpha / Hadir)
+    // pada tanggal dan sesi izin tersebut menjadi "Izin" atau "Sakit"
     if (string.Equals(izin.Status, "disetujui", StringComparison.OrdinalIgnoreCase))
     {
         // Cari user berdasarkan NIM
@@ -1177,29 +1194,49 @@ app.MapPut("/api/perizinan/{id:int}/status", async (int id, UpdatePerizinanStatu
         if (user != null)
         {
             var statusPresensi = (izin.Alasan != null && izin.Alasan.ToLower().Contains("sakit")) ? "Sakit" : "Izin";
+            var sessionSetting = await db.SessionSettings.OrderBy(s => s.Id).FirstOrDefaultAsync();
+            var waktuIzinLower = (izin.WaktuIzin ?? "Seharian Full").ToLower();
 
-            // Cek apakah sudah ada record presensi pada tanggal izin
-            var presensiExisting = await db.Presensis.FirstOrDefaultAsync(p =>
-                p.IdUser == user.IdUser &&
-                p.Tanggal.Date == izin.Tanggal.Date);
-
-            if (presensiExisting != null)
+            var sesiTargets = new List<(string SesiName, int Hour)>();
+            if (waktuIzinLower.Contains("subuh") && !waktuIzinLower.Contains("malam") && !waktuIzinLower.Contains("full") && !waktuIzinLower.Contains("seharian"))
             {
-                // Update status presensi yang ada menjadi "Sakit" atau "Izin"
-                presensiExisting.Status = statusPresensi;
-                presensiExisting.Keterangan = $"Disetujui fasilitator – {izin.Alasan}";
+                sesiTargets.Add(("Subuh", 5));
+            }
+            else if (waktuIzinLower.Contains("malam") && !waktuIzinLower.Contains("subuh") && !waktuIzinLower.Contains("full") && !waktuIzinLower.Contains("seharian"))
+            {
+                sesiTargets.Add(("Malam", 19));
             }
             else
             {
-                // Buat record presensi baru dengan status Izin / Sakit
-                db.Presensis.Add(new Presensi
+                sesiTargets.Add(("Subuh", 5));
+                sesiTargets.Add(("Malam", 19));
+            }
+
+            var existingList = await db.Presensis
+                .Where(p => p.IdUser == user.IdUser && p.Tanggal.Date == izin.Tanggal.Date)
+                .ToListAsync();
+
+            foreach (var target in sesiTargets)
+            {
+                var matchedPresensi = existingList.FirstOrDefault(p =>
+                    string.Equals(TentukanSesiPresensi(p.Waktu, sessionSetting), target.SesiName, StringComparison.OrdinalIgnoreCase));
+
+                if (matchedPresensi != null)
                 {
-                    IdUser = user.IdUser,
-                    Tanggal = izin.Tanggal.Date,
-                    Waktu = izin.Tanggal.Date.AddHours(7),
-                    Status = statusPresensi,
-                    Keterangan = $"Disetujui fasilitator – {izin.Alasan}"
-                });
+                    matchedPresensi.Status = statusPresensi;
+                    matchedPresensi.Keterangan = $"Disetujui fasilitator ({izin.WaktuIzin}) – {izin.Alasan}";
+                }
+                else
+                {
+                    db.Presensis.Add(new Presensi
+                    {
+                        IdUser = user.IdUser,
+                        Tanggal = izin.Tanggal.Date,
+                        Waktu = izin.Tanggal.Date.AddHours(target.Hour),
+                        Status = statusPresensi,
+                        Keterangan = $"Disetujui fasilitator ({izin.WaktuIzin}) – {izin.Alasan}"
+                    });
+                }
             }
         }
     }
@@ -1533,6 +1570,7 @@ try
     await EnsureColumnExistsAsync("gedung", "longitude", "DOUBLE NULL");
     await EnsureColumnExistsAsync("gedung", "radius", "INT NOT NULL DEFAULT 150");
     await EnsureColumnExistsAsync("perizinan", "status", "VARCHAR(50) DEFAULT 'Menunggu'");
+    await EnsureColumnExistsAsync("perizinan", "waktu_izin", "VARCHAR(100) NOT NULL DEFAULT 'Seharian Full'");
     await EnsureFotoWajahLongTextAsync();
 
     await dbContext.Database.ExecuteSqlRawAsync("UPDATE user SET role = 'penghuni' WHERE role = 'mahasiswa' OR role IS NULL OR role = ''");
@@ -1894,7 +1932,7 @@ public record CreateGedungRequest(
     int? Radius);
 public record CreateKamarRequest(string NoKamar, int Lantai, int IdGedung);
 public record CreatePresensiRequest(int IdUser, string? Status, double? Latitude, double? Longitude, string? Keterangan, string? FotoWajah, string? Sesi = null);
-public record CreatePerizinanRequest(string Nim, DateTime Tanggal, string Alasan, string? FileBukti);
+public record CreatePerizinanRequest(string Nim, DateTime Tanggal, string Alasan, string? FileBukti, string? WaktuIzin = null);
 public record UpdateUserRequest(
     string? Nama,
     string? Nim,

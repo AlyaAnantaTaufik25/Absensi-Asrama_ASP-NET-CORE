@@ -73,12 +73,8 @@ export default function IzinDaruratPage({ onCountChange }) {
                     month: "short",
                     year: "numeric"
                   }),
-              time: item.tanggal
-                ? new Date(item.tanggal).toLocaleTimeString("id-ID", {
-                    hour: "2-digit",
-                    minute: "2-digit"
-                  })
-                : "20:15 WIB",
+              time: item.waktuIzin || "Seharian Full",
+              waktuIzin: item.waktuIzin || "Seharian Full",
               kategori,
               purpose: item.alasan || "Keperluan perizinan resmi.",
               fileBukti: item.fileBukti || null,
@@ -478,7 +474,7 @@ export default function IzinDaruratPage({ onCountChange }) {
                 <th style={{ padding: "16px 20px" }}>Nomor</th>
                 <th style={{ padding: "16px 20px" }}>Nama Mahasiswa</th>
                 <th style={{ padding: "16px 20px" }}>Kamar</th>
-                <th style={{ padding: "16px 20px" }}>Tanggal & Waktu</th>
+                <th style={{ padding: "16px 20px" }}>Tanggal & Waktu Izin</th>
                 <th style={{ padding: "16px 20px" }}>Kategori</th>
                 <th style={{ padding: "16px 20px", maxWidth: "260px" }}>Alasan / Keperluan</th>
                 <th style={{ padding: "16px 20px" }}>Bukti</th>
@@ -550,7 +546,23 @@ export default function IzinDaruratPage({ onCountChange }) {
 
                       <td style={{ padding: "14px 20px" }}>
                         <div style={{ fontWeight: "500", color: "#1c1c1e" }}>{item.date}</div>
-                        <div style={{ fontSize: "12px", color: "#8e8e93" }}>{item.time}</div>
+                        <div
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "4px",
+                            marginTop: "3px",
+                            fontSize: "11px",
+                            fontWeight: "600",
+                            color: "#007aff",
+                            backgroundColor: "rgba(0, 122, 255, 0.08)",
+                            padding: "2px 8px",
+                            borderRadius: "8px"
+                          }}
+                        >
+                          <Clock size={11} />
+                          <span>{item.waktuIzin || "Seharian Full"}</span>
+                        </div>
                       </td>
 
                       <td style={{ padding: "14px 20px" }}>
@@ -953,9 +965,12 @@ export default function IzinDaruratPage({ onCountChange }) {
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                 <div style={{ backgroundColor: "#fafafc", padding: "12px 14px", borderRadius: "12px", border: "1px solid #e5e5ea" }}>
-                  <div style={{ fontSize: "11.5px", color: "#8e8e93", fontWeight: "600" }}>WAKTU PENGAJUAN</div>
+                  <div style={{ fontSize: "11.5px", color: "#8e8e93", fontWeight: "600" }}>TANGGAL & WAKTU IZIN</div>
                   <div style={{ fontSize: "13px", fontWeight: "600", color: "#1c1c1e", marginTop: "3px" }}>
-                    {selectedDetail.date}, {selectedDetail.time}
+                    {selectedDetail.date}
+                  </div>
+                  <div style={{ fontSize: "12px", fontWeight: "600", color: "#007aff", marginTop: "2px" }}>
+                    {selectedDetail.waktuIzin || "Seharian Full"}
                   </div>
                 </div>
                 <div style={{ backgroundColor: "#fafafc", padding: "12px 14px", borderRadius: "12px", border: "1px solid #e5e5ea" }}>

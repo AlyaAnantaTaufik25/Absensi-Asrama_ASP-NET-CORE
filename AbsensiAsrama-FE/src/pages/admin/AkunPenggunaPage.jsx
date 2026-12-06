@@ -6,8 +6,6 @@ import {
   Edit2,
   X,
   UserCheck,
-  ShieldCheck,
-  CheckCircle2,
   Plus,
   Eye
 } from "lucide-react";
@@ -25,17 +23,15 @@ const DEFAULT_BUILDINGS = [
 ];
 
 export default function AkunPenggunaPage({ initialSubTab }) {
-  const [subTab, setSubTab] = useState(initialSubTab || "akun"); // "akun" | "fasil" | "hak-akses"
+  const [subTab, setSubTab] = useState(initialSubTab === "fasil" ? "fasil" : "akun"); // "akun" | "fasil"
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("Semua Role");
   const [gedungFilter, setGedungFilter] = useState("Semua Gedung");
   const [statusFilter, setStatusFilter] = useState("Semua Status");
 
   const [accounts, setAccounts] = useState([]);
-  const [accessUsers, setAccessUsers] = useState([]);
   const [buildingsList, setBuildingsList] = useState(DEFAULT_BUILDINGS);
   const [isLoading, setIsLoading] = useState(true);
-  const [toastMessage, setToastMessage] = useState("");
 
   // Modal Tambah / Edit Akun & Fasil
   const [showFormModal, setShowFormModal] = useState(false);
@@ -81,18 +77,6 @@ export default function AkunPenggunaPage({ initialSubTab }) {
           };
         });
         setAccounts(mapped);
-
-        setAccessUsers(
-          mapped.map((u) => ({
-            id: u.id,
-            name: u.nama,
-            email: u.email,
-            currentRole: u.role,
-            newRole: u.role,
-            currentBuilding: u.role === "Fasil" ? (u.gedung !== "-" ? u.gedung : "Asrama Hijau") : "Tidak diperlukan",
-            assignedBuilding: u.role === "Fasil" ? (u.gedung !== "-" ? u.gedung : "Asrama Hijau") : "Tidak diperlukan"
-          }))
-        );
       }
     } catch (err) {
       console.warn("Gagal mengambil data user:", err);
@@ -224,60 +208,6 @@ export default function AkunPenggunaPage({ initialSubTab }) {
     }
   };
 
-  // Hak Akses Handlers
-  const handleRoleChange = (id, newRole) => {
-    setAccessUsers((prev) =>
-      prev.map((u) => {
-        if (u.id === id) {
-          return {
-            ...u,
-            newRole,
-            assignedBuilding:
-              newRole === "Fasil"
-                ? u.assignedBuilding === "Tidak diperlukan"
-                  ? buildingsList[0] || "Asrama Hijau"
-                  : u.assignedBuilding
-                : "Tidak diperlukan"
-          };
-        }
-        return u;
-      })
-    );
-  };
-
-  const handleBuildingChange = (id, assignedBuilding) => {
-    setAccessUsers((prev) =>
-      prev.map((u) => (u.id === id ? { ...u, assignedBuilding } : u))
-    );
-  };
-
-  const handleSaveAccess = async () => {
-    try {
-      const changed = accessUsers.filter(
-        (u) => u.currentRole !== u.newRole || u.currentBuilding !== u.assignedBuilding
-      );
-      for (const u of changed) {
-        const backendRole =
-          u.newRole.toLowerCase() === "mahasiswa" ? "penghuni" : u.newRole.toLowerCase();
-        const updatePayload = { role: backendRole };
-        if (backendRole === "fasil") {
-          updatePayload.nomorKamar = u.assignedBuilding;
-        }
-        await updateUser(u.id, updatePayload);
-      }
-      setToastMessage("Perubahan hak akses & penugasan fasil berhasil disimpan!");
-      setTimeout(() => setToastMessage(""), 3500);
-      await loadBackendUsers();
-    } catch (err) {
-      console.warn(err);
-      setToastMessage("Gagal menyimpan perubahan hak akses.");
-    }
-  };
-
-  const hasAccessChanges = accessUsers.some(
-    (u) => u.currentRole !== u.newRole || u.currentBuilding !== u.assignedBuilding
-  );
-
   const filteredAccounts = accounts.filter((acc) => {
     const q = searchQuery.toLowerCase();
     const matchSearch =
@@ -299,12 +229,6 @@ export default function AkunPenggunaPage({ initialSubTab }) {
     const matchGedung = gedungFilter === "Semua Gedung" || acc.gedung === gedungFilter;
     return matchSearch && matchGedung;
   });
-
-  const filteredAccessUsers = accessUsers.filter(
-    (u) =>
-      u.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      u.email.toLowerCase().includes(searchQuery.toLowerCase())
-  );
 
   const fontStack =
     '-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif';
@@ -334,7 +258,7 @@ export default function AkunPenggunaPage({ initialSubTab }) {
             Akun Pengguna & Data Fasilitator
           </h1>
           <p style={{ fontSize: "13.5px", color: "#8e8e93", margin: 0 }}>
-            Kelola seluruh akun pengguna, data fasilitator binaan, dan hak akses dalam satu menu terpadu.
+            Kelola seluruh akun pengguna dan data fasilitator binaan dalam satu menu terpadu.
           </p>
         </div>
 
@@ -422,51 +346,7 @@ export default function AkunPenggunaPage({ initialSubTab }) {
           <UserCheck size={14} />
           <span>Data Fasilitator ({accounts.filter((a) => a.role === "Fasil").length})</span>
         </button>
-
-        <button
-          type="button"
-          onClick={() => setSubTab("hak-akses")}
-          style={{
-            padding: "7px 16px",
-            borderRadius: "10px",
-            fontSize: "13px",
-            fontWeight: "600",
-            border: "none",
-            cursor: "pointer",
-            backgroundColor: subTab === "hak-akses" ? "#ffffff" : "transparent",
-            color: subTab === "hak-akses" ? "#1c1c1e" : "#636366",
-            boxShadow: subTab === "hak-akses" ? "0 2px 6px rgba(0,0,0,0.06)" : "none",
-            transition: "all 0.15s ease",
-            fontFamily: fontStack,
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px"
-          }}
-        >
-          <ShieldCheck size={14} />
-          <span>Hak Akses & Peran</span>
-        </button>
       </div>
-
-      {toastMessage && (
-        <div
-          style={{
-            backgroundColor: "rgba(52, 199, 89, 0.12)",
-            border: "1px solid rgba(52, 199, 89, 0.25)",
-            color: "#15803d",
-            padding: "12px 18px",
-            borderRadius: "12px",
-            fontSize: "13.5px",
-            fontWeight: "600",
-            display: "flex",
-            alignItems: "center",
-            gap: "8px"
-          }}
-        >
-          <CheckCircle2 size={18} />
-          {toastMessage}
-        </div>
-      )}
 
       {/* 2. Content Card */}
       <div
@@ -845,193 +725,6 @@ export default function AkunPenggunaPage({ initialSubTab }) {
 
             <div style={{ padding: "14px 20px", borderTop: "1px solid #f2f2f7", fontSize: "13px", color: "#8e8e93" }}>
               {fasilList.length} fasilitator terdaftar
-            </div>
-          </div>
-        )}
-
-        {/* SUBTAB 3: HAK AKSES & PERAN */}
-        {subTab === "hak-akses" && (
-          <div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "18px 20px", borderBottom: "1px solid #f2f2f7", flexWrap: "wrap", gap: "12px" }}>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  backgroundColor: "#f2f2f7",
-                  borderRadius: "12px",
-                  border: "1px solid #e5e5ea",
-                  padding: "8px 14px",
-                  maxWidth: "320px",
-                  flex: "1 1 200px"
-                }}
-              >
-                <Search size={15} color="#8e8e93" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari pengguna..."
-                  style={{
-                    width: "100%",
-                    border: "none",
-                    background: "transparent",
-                    fontSize: "13px",
-                    outline: "none",
-                    color: "#1c1c1e",
-                    fontFamily: fontStack
-                  }}
-                />
-              </div>
-
-              {hasAccessChanges && (
-                <button
-                  type="button"
-                  onClick={handleSaveAccess}
-                  style={{
-                    backgroundColor: "#007aff",
-                    color: "#ffffff",
-                    border: "none",
-                    borderRadius: "10px",
-                    padding: "9px 20px",
-                    fontSize: "13px",
-                    fontWeight: "600",
-                    cursor: "pointer",
-                    boxShadow: "0 2px 8px rgba(0, 122, 255, 0.3)",
-                    fontFamily: fontStack
-                  }}
-                >
-                  Simpan Perubahan
-                </button>
-              )}
-            </div>
-
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13.5px" }}>
-                <thead>
-                  <tr style={{ backgroundColor: "#fafafc", borderBottom: "1px solid #e5e5ea", color: "#8e8e93", fontSize: "11.5px", fontWeight: "600", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                    <th style={{ padding: "16px 20px" }}>Pengguna</th>
-                    <th style={{ padding: "16px 20px" }}>Peran Saat Ini</th>
-                    <th style={{ padding: "16px 20px" }}>Ubah Peran</th>
-                    <th style={{ padding: "16px 20px" }}>Penugasan Asrama</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredAccessUsers.map((u, index) => (
-                    <tr
-                      key={u.id}
-                      style={{
-                        borderBottom: index === filteredAccessUsers.length - 1 ? "none" : "1px solid #f2f2f7",
-                        transition: "background-color 0.1s ease"
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f9f9fb")}
-                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-                    >
-                      <td style={{ padding: "14px 20px" }}>
-                        <div style={{ fontWeight: "600", color: "#1c1c1e" }}>{u.name}</div>
-                        <div style={{ fontSize: "12px", color: "#8e8e93" }}>{u.email}</div>
-                      </td>
-                      <td style={{ padding: "14px 20px" }}>
-                        <span
-                          style={{
-                            backgroundColor:
-                              u.currentRole === "Admin"
-                                ? "rgba(255, 149, 0, 0.12)"
-                                : u.currentRole === "Fasil"
-                                ? "rgba(0, 122, 255, 0.12)"
-                                : "rgba(52, 199, 89, 0.12)",
-                            color:
-                              u.currentRole === "Admin"
-                                ? "#ff9500"
-                                : u.currentRole === "Fasil"
-                                ? "#007aff"
-                                : "#34c759",
-                            fontSize: "12px",
-                            fontWeight: "600",
-                            padding: "4px 10px",
-                            borderRadius: "12px"
-                          }}
-                        >
-                          {u.currentRole}
-                        </span>
-                      </td>
-                      <td style={{ padding: "14px 20px" }}>
-                        <select
-                          value={u.newRole}
-                          onChange={(e) => handleRoleChange(u.id, e.target.value)}
-                          style={{
-                            padding: "6px 12px",
-                            borderRadius: "10px",
-                            border: "1px solid #e5e5ea",
-                            backgroundColor: "#f2f2f7",
-                            fontSize: "13px",
-                            color: "#1c1c1e",
-                            outline: "none",
-                            fontFamily: fontStack,
-                            cursor: "pointer"
-                          }}
-                        >
-                          <option value="Admin">Admin</option>
-                          <option value="Fasil">Fasilitator</option>
-                          <option value="Mahasiswa">Mahasiswa</option>
-                        </select>
-                      </td>
-                      <td style={{ padding: "14px 20px" }}>
-                        {u.newRole === "Fasil" ? (
-                          <select
-                            value={u.assignedBuilding}
-                            onChange={(e) => handleBuildingChange(u.id, e.target.value)}
-                            style={{
-                              padding: "6px 12px",
-                              borderRadius: "10px",
-                              border: "1px solid #e5e5ea",
-                              backgroundColor: "#f2f2f7",
-                              fontSize: "13px",
-                              color: "#1c1c1e",
-                              outline: "none",
-                              fontFamily: fontStack,
-                              cursor: "pointer"
-                            }}
-                          >
-                            {buildingsList.map((b) => (
-                              <option key={b} value={b}>
-                                {b}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span style={{ color: "#8e8e93", fontSize: "12.5px" }}>—</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div style={{ padding: "14px 20px", borderTop: "1px solid #f2f2f7", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-              <div style={{ fontSize: "13px", color: "#8e8e93" }}>
-                Total <strong style={{ color: "#1c1c1e" }}>{filteredAccessUsers.length}</strong> pengguna
-              </div>
-              {hasAccessChanges && (
-                <button
-                  type="button"
-                  onClick={handleSaveAccess}
-                  style={{
-                    backgroundColor: "#007aff",
-                    color: "#ffffff",
-                    border: "none",
-                    borderRadius: "10px",
-                    padding: "7px 18px",
-                    fontSize: "12.5px",
-                    fontWeight: "600",
-                    cursor: "pointer",
-                    boxShadow: "0 2px 6px rgba(0, 122, 255, 0.25)"
-                  }}
-                >
-                  Simpan Perubahan
-                </button>
-              )}
             </div>
           </div>
         )}

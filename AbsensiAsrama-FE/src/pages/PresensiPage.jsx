@@ -15,7 +15,9 @@ import {
   ChevronUp,
   Sliders,
   UserCheck,
-  UserX
+  UserX,
+  ShieldAlert,
+  X
 } from "lucide-react";
 import { recordPresensi, getSessionSettings, getPresensi } from "../services/api";
 import { showToast } from "../utils/toast";
@@ -105,6 +107,8 @@ export default function PresensiPage({ user, setActiveTab }) {
   const [biometricStatus, setBiometricStatus] = useState("idle"); // "idle" | "verifying" | "matched" | "mismatched" | "not_registered"
   const [biometricScore, setBiometricScore] = useState(0);
   const [biometricError, setBiometricError] = useState("");
+  const [mismatchModalOpen, setMismatchModalOpen] = useState(false);
+  const [mismatchModalMessage, setMismatchModalMessage] = useState("");
   const [simulatedPersonType, setSimulatedPersonType] = useState("owner"); // "owner" (wajah pemilik akun) | "other" (wajah orang lain / joki)
 
   // Audio Chime Feedback (Web Audio API synth)
@@ -147,17 +151,23 @@ export default function PresensiPage({ user, setActiveTab }) {
 
   const performBiometricVerification = async (imgData, personType = simulatedPersonType) => {
     if (!registeredBiometric) {
+      const msg = "Wajah biometrik pemilik akun belum didaftarkan. Buka menu Pengaturan untuk mendaftarkan wajah Anda.";
       setBiometricStatus("not_registered");
       setBiometricScore(0);
-      setBiometricError("Wajah biometrik pemilik akun belum didaftarkan. Buka menu Profil Saya untuk mendaftarkan wajah Anda.");
+      setBiometricError(msg);
+      setMismatchModalMessage(msg);
+      setMismatchModalOpen(true);
       playBiometricAudio("error");
       return;
     }
 
     if (personType === "other") {
+      const msg = `Verifikasi Biometrik Ditolak! Wajah yang terdeteksi tidak sesuai dengan profil terdaftar milik ${user?.displayName || user?.name || "Mahasiswa"}. Presensi ditolak.`;
       setBiometricStatus("mismatched");
       setBiometricScore(27.4);
-      setBiometricError(`Verifikasi Biometrik Ditolak! Wajah yang terdeteksi bukan milik pemilik akun (${user?.displayName || user?.name || "Mahasiswa"}). Presensi tidak dapat diproses menggunakan wajah orang lain.`);
+      setBiometricError(msg);
+      setMismatchModalMessage(msg);
+      setMismatchModalOpen(true);
       playBiometricAudio("error");
       return;
     }
@@ -169,20 +179,26 @@ export default function PresensiPage({ user, setActiveTab }) {
         setBiometricStatus("matched");
         setBiometricScore(res.score);
         setBiometricError("");
+        setMismatchModalOpen(false);
         playBiometricAudio("success");
       } else {
+        const msg =
+          res.reason ||
+          `Verifikasi Biometrik Ditolak (${res.score}%)! Wajah yang terdeteksi tidak cocok dengan profil biometrik terdaftar atas nama ${user?.displayName || user?.name || "pemilik akun"}.`;
         setBiometricStatus("mismatched");
         setBiometricScore(res.score);
-        setBiometricError(
-          res.reason ||
-            `Verifikasi Biometrik Ditolak (${res.score}%)! Wajah yang terdeteksi tidak cocok dengan profil terdaftar atas nama ${user?.displayName || "pemilik akun"}. Dilarang melakukan titip presensi!`
-        );
+        setBiometricError(msg);
+        setMismatchModalMessage(msg);
+        setMismatchModalOpen(true);
         playBiometricAudio("error");
       }
     } catch {
+      const msg = "Gagal memverifikasi biometrik wajah. Silakan ambil foto ulang.";
       setBiometricStatus("mismatched");
       setBiometricScore(0);
-      setBiometricError("Gagal memverifikasi biometrik wajah. Silakan ambil foto ulang.");
+      setBiometricError(msg);
+      setMismatchModalMessage(msg);
+      setMismatchModalOpen(true);
       playBiometricAudio("error");
     }
   };
@@ -516,6 +532,14 @@ export default function PresensiPage({ user, setActiveTab }) {
       return;
     }
 
+    if (!isBiometricValid) {
+      const msg = biometricError || "Wajah tidak sesuai dengan biometrik terdaftar. Sistem menolak presensi.";
+      setMismatchModalMessage(msg);
+      setMismatchModalOpen(true);
+      playBiometricAudio("error");
+      return;
+    }
+
     setIsSubmitting(true);
     setSubmitStep("Memvalidasi data & sesi presensi...");
 
@@ -792,7 +816,7 @@ export default function PresensiPage({ user, setActiveTab }) {
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <AlertCircle size={16} color="#b45309" />
                 <div style={{ fontSize: "11.5px", color: "#92400e" }}>
-                  Wajah belum didaftarkan di profil. Buka menu <strong>Profil Saya</strong> untuk mendaftarkan biometrik.
+                  Wajah belum didaftarkan di profil. Buka menu <strong>Pengaturan</strong> untuk mendaftarkan biometrik.
                 </div>
               </div>
               <button
@@ -1422,7 +1446,7 @@ export default function PresensiPage({ user, setActiveTab }) {
               >
                 <AlertCircle size={16} color="#d97706" style={{ flexShrink: 0 }} />
                 <span>
-                  Anda belum mendaftarkan biometrik wajah. Silakan buka menu <strong>Profil Saya</strong> untuk mendaftarkan wajah Anda.
+                  Anda belum mendaftarkan biometrik wajah. Silakan buka menu <strong>Pengaturan</strong> untuk mendaftarkan wajah Anda.
                 </span>
               </div>
             )}
@@ -1741,6 +1765,117 @@ export default function PresensiPage({ user, setActiveTab }) {
           </div>
         </div>
       </div>
+
+      {/* Pop-Up Modal Penolakan Biometrik Wajah Tidak Sesuai */}
+      {mismatchModalOpen && (
+        <div
+          className="mynava-modal-overlay"
+          style={{ zIndex: 1400 }}
+          onClick={() => setMismatchModalOpen(false)}
+        >
+          <div
+            className="mynava-modal-card"
+            style={{
+              maxWidth: "430px",
+              padding: "26px",
+              textAlign: "center",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: "14px"
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                width: "60px",
+                height: "60px",
+                borderRadius: "50%",
+                backgroundColor: "#fee2e2",
+                color: "#dc2626",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center"
+              }}
+            >
+              <ShieldAlert size={32} />
+            </div>
+
+            <div>
+              <h3 style={{ fontSize: "18px", fontWeight: "700", color: "#991b1b", margin: "0 0 6px 0" }}>
+                Presensi Ditolak: Wajah Tidak Sesuai
+              </h3>
+              <p style={{ fontSize: "13px", color: "#475569", margin: 0, lineHeight: 1.55 }}>
+                {mismatchModalMessage ||
+                  "Wajah yang dipindai tidak cocok dengan data biometrik pemilik akun yang terdaftar."}
+              </p>
+            </div>
+
+            {biometricStatus === "mismatched" && (
+              <div
+                style={{
+                  width: "100%",
+                  backgroundColor: "#fef2f2",
+                  border: "1px solid #fecaca",
+                  borderRadius: "12px",
+                  padding: "10px 14px",
+                  fontSize: "12px",
+                  color: "#b91c1c",
+                  fontWeight: "600"
+                }}
+              >
+                Tingkat Kecocokan: {biometricScore}% • Wajib gunakan wajah pemilik akun ({user?.displayName || user?.name || "Mahasiswa"})
+              </div>
+            )}
+
+            <div style={{ display: "flex", gap: "10px", width: "100%", marginTop: "6px" }}>
+              <button
+                type="button"
+                onClick={() => setMismatchModalOpen(false)}
+                style={{
+                  flex: 1,
+                  padding: "11px 14px",
+                  borderRadius: "12px",
+                  border: "1px solid #e2e8f0",
+                  backgroundColor: "#f8fafc",
+                  color: "#334155",
+                  fontSize: "13px",
+                  fontWeight: "600",
+                  cursor: "pointer"
+                }}
+              >
+                Tutup
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMismatchModalOpen(false);
+                  handleRetakePhoto();
+                }}
+                style={{
+                  flex: 1.3,
+                  padding: "11px 14px",
+                  borderRadius: "12px",
+                  border: "none",
+                  backgroundColor: "#dc2626",
+                  color: "#ffffff",
+                  fontSize: "13px",
+                  fontWeight: "600",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                  boxShadow: "0 4px 12px rgba(220, 38, 38, 0.25)"
+                }}
+              >
+                <RefreshCw size={14} />
+                Ambil Foto Ulang
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

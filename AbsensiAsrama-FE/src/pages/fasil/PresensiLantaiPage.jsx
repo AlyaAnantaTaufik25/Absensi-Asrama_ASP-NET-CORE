@@ -1,23 +1,61 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { Check, X, Search, Filter, RotateCcw, UserCheck, AlertCircle, Clock } from "lucide-react";
-import { getUsers, getPresensi, recordPresensi, getKamar, getGedung, updatePresensiStatus } from "../../services/api";
+import {
+  Check,
+  X,
+  Search,
+  RotateCcw,
+  Clock,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Sun,
+  Moon
+} from "lucide-react";
+import { getUsers, getPresensi, recordPresensi, getKamar, updatePresensiStatus } from "../../services/api";
 import { showToast } from "../../utils/toast";
-import { downloadCSV, printOfficialDocument } from "../../utils/exportUtils";
-import { checkPresensiSession } from "../../utils/asramaConfig";
+import { downloadExcelHtml, printOfficialDocument } from "../../utils/exportUtils";
+import {
+  checkPresensiSession,
+  getPresensiRecordSessionKey,
+  ASRAMA_LIST,
+  calculateDistanceMeters
+} from "../../utils/asramaConfig";
+import { getTodayLocalISO } from "../../utils/dateUtils";
 
 export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionModal }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [manualStatus, setManualStatus] = useState("Hadir");
   const [manualNote, setManualNote] = useState("");
-  const [attendanceList, setAttendanceList] = useState([]);
+  const [mahasiswaList, setMahasiswaList] = useState([]);
+  const [rawPresensiList, setRawPresensiList] = useState([]);
   const [kamarList, setKamarList] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Search & Filter state
+  // Date, Day-Box Strip, Session & Filter state
+  const todayISO = useMemo(() => getTodayLocalISO(), []);
+  const [selectedDate, setSelectedDate] = useState(() => getTodayLocalISO());
+  const [dayRangeEndOffset, setDayRangeEndOffset] = useState(0); // 0 = 7 hari terakhir hingga hari ini
+  const [filterSession, setFilterSession] = useState("semua"); // "semua" | "pagi" | "malam"
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState("semua");
   const [filterFloor, setFilterFloor] = useState("semua");
+
+  const getRecordDateKey = (p) => {
+    const raw = p?.tanggal || p?.waktu;
+    if (!raw) return "";
+    if (typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
+      return raw.trim();
+    }
+    const d = new Date(raw);
+    if (isNaN(d.getTime())) return "";
+    return getTodayLocalISO(d);
+  };
+
+  const getRecordSessionType = (p) => {
+    const key = getPresensiRecordSessionKey(p, sessionConfig);
+    return key === "Malam" ? "malam" : "pagi";
+  };
 
   useEffect(() => {
     async function loadData() {
@@ -31,50 +69,17 @@ export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionM
 
         const dbKamars = Array.isArray(kamars) ? kamars : [];
         setKamarList(dbKamars);
+        setRawPresensiList(Array.isArray(presensi) ? presensi : []);
 
         if (Array.isArray(users) && users.length > 0) {
-          const mahasiswaList = users.filter(
+          const list = users.filter(
             (u) =>
               u.role?.toLowerCase() === "penghuni" ||
               u.role?.toLowerCase() === "mahasiswa"
           );
-
-          setAttendanceList(
-            mahasiswaList.map((u) => {
-              const uPresensi = Array.isArray(presensi)
-                ? presensi.find((p) => p.idUser === u.idUser)
-                : null;
-
-              // Tentukan lantai dari kamar database atau format nomor kamar
-              const kInfo = dbKamars.find((k) => k.noKamar === u.nomorKamar);
-              let floor = kInfo?.lantai;
-              if (!floor && u.nomorKamar) {
-                const match = u.nomorKamar.match(/-?([1-9])\d{2}/);
-                if (match) floor = parseInt(match[1]);
-              }
-              floor = floor || 1;
-
-              return {
-                idUser: u.idUser,
-                floor,
-                room: u.nomorKamar || `B-${floor}01`,
-                name: u.nama,
-                nim: u.nim || "-",
-                gender: u.jenisKelamin || "-",
-                time: uPresensi?.waktu
-                  ? new Date(uPresensi.waktu).toLocaleTimeString("id-ID", {
-                      hour: "2-digit",
-                      minute: "2-digit"
-                    })
-                  : "—",
-                radius: uPresensi ? "10 m" : "—",
-                status: uPresensi?.status || "Belum presensi",
-                keterangan: uPresensi?.keterangan || "-"
-              };
-            })
-          );
+          setMahasiswaList(list);
         } else {
-          setAttendanceList([]);
+          setMahasiswaList([]);
         }
       } catch (err) {
         console.warn("Gagal memuat presensi:", err);
@@ -84,6 +89,118 @@ export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionM
     }
     loadData();
   }, []);
+
+  // Bangun 7 kotak hari (default: 6 hari sebelumnya sampai hari ini)
+  const dayBoxes = useMemo(() => {
+    const boxes = [];
+    const base = new Date();
+    base.setHours(0, 0, 0, 0);
+    base.setDate(base.getDate() + dayRangeEndOffset);
+
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(base);
+      d.setDate(base.getDate() - i);
+      const iso = getTodayLocalISO(d);
+      const dayRecords = rawPresensiList.filter((p) => {
+        if (getRecordDateKey(p) !== iso) return false;
+        if (filterSession === "semua") return true;
+        return getRecordSessionType(p) === filterSession;
+      });
+      const hadirCount = dayRecords.filter((p) => p.status === "Hadir").length;
+
+      boxes.push({
+        iso,
+        dayShort: d.toLocaleDateString("id-ID", { weekday: "short" }),
+        dateNum: d.getDate(),
+        monthShort: d.toLocaleDateString("id-ID", { month: "short" }),
+        isToday: iso === todayISO,
+        totalRecords: dayRecords.length,
+        hadirCount
+      });
+    }
+    return boxes;
+  }, [rawPresensiList, dayRangeEndOffset, filterSession, todayISO, sessionConfig]);
+
+  // Helper format radius untuk record presensi
+  const formatRadius = (p) => {
+    if (!p) return "—";
+    if (p.latitude != null && p.longitude != null && (p.latitude !== 0 || p.longitude !== 0)) {
+      const minDist = Math.min(
+        ...ASRAMA_LIST.map((a) => calculateDistanceMeters(p.latitude, p.longitude, a.lat, a.lng))
+      );
+      return `${minDist} m`;
+    }
+    if (typeof p.keterangan === "string" && p.keterangan.toLowerCase().includes("manual")) {
+      return "Verifikasi Fasil";
+    }
+    return "Area Asrama";
+  };
+
+  // Bentuk daftar presensi sesuai Tanggal (kotak hari / date picker) & Sesi (Pagi / Malam / Semua)
+  const attendanceList = useMemo(() => {
+    const recordsOnDate = rawPresensiList.filter((p) => getRecordDateKey(p) === selectedDate);
+
+    const buildRow = (u, floor, record, fallbackSessionType) => {
+      const sesiType = record ? getRecordSessionType(record) : fallbackSessionType;
+      const sesiLabel =
+        sesiType === "pagi"
+          ? "Sesi Pagi"
+          : sesiType === "malam"
+          ? "Sesi Malam"
+          : "Pagi / Malam";
+
+      return {
+        rowKey: `${u.idUser}-${record?.idPresensi || sesiType || "none"}`,
+        idPresensi: record?.idPresensi || null,
+        idUser: u.idUser,
+        floor,
+        room: u.nomorKamar || `B-${floor}01`,
+        name: u.nama,
+        nim: u.nim || "-",
+        gender: u.jenisKelamin || "-",
+        sesiType,
+        sesiLabel,
+        time: record?.waktu
+          ? new Date(record.waktu).toLocaleTimeString("id-ID", {
+              hour: "2-digit",
+              minute: "2-digit"
+            }) + " WIB"
+          : "—",
+        radius: formatRadius(record),
+        status: record?.status || "Belum presensi",
+        keterangan: record?.keterangan || "-"
+      };
+    };
+
+    const rows = [];
+    mahasiswaList.forEach((u) => {
+      const kInfo = kamarList.find((k) => k.noKamar === u.nomorKamar);
+      let floor = kInfo?.lantai;
+      if (!floor && u.nomorKamar) {
+        const match = u.nomorKamar.match(/-?([1-9])\d{2}/);
+        if (match) floor = parseInt(match[1], 10);
+      }
+      floor = floor || 1;
+
+      const userDateRecords = recordsOnDate.filter((p) => p.idUser === u.idUser);
+
+      if (filterSession === "pagi") {
+        const pagiRec = userDateRecords.find((p) => getRecordSessionType(p) === "pagi") || null;
+        rows.push(buildRow(u, floor, pagiRec, "pagi"));
+      } else if (filterSession === "malam") {
+        const malamRec = userDateRecords.find((p) => getRecordSessionType(p) === "malam") || null;
+        rows.push(buildRow(u, floor, malamRec, "malam"));
+      } else {
+        if (userDateRecords.length > 0) {
+          userDateRecords.forEach((rec) => rows.push(buildRow(u, floor, rec, getRecordSessionType(rec))));
+        } else {
+          rows.push(buildRow(u, floor, null, "semua"));
+        }
+      }
+    });
+
+    return rows;
+  }, [mahasiswaList, rawPresensiList, kamarList, selectedDate, filterSession, sessionConfig]);
 
   // Summary counts
   const countHadir = attendanceList.filter((a) => a.status === "Hadir").length;
@@ -136,9 +253,12 @@ export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionM
     setSearchQuery("");
     setFilterStatus("semua");
     setFilterFloor("semua");
+    setFilterSession("semua");
+    setSelectedDate(todayISO);
+    setDayRangeEndOffset(0);
   };
 
-  const handleExportCSV = () => {
+  const handleExportExcel = () => {
     if (filteredList.length === 0) {
       showToast("Tidak ada data presensi lantai untuk diunduh.", "warning");
       return;
@@ -155,7 +275,21 @@ export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionM
       item.status,
       item.keterangan
     ]);
-    downloadCSV(`Rekap_Presensi_Lantai_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+    downloadExcelHtml(
+      `Laporan_Presensi_Lantai_${new Date().toISOString().slice(0, 10)}.xls`,
+      "LAPORAN PRESENSI LANTAI BINAAN ASRAMA",
+      headers,
+      rows,
+      {
+        subtitle: "Monitoring Kehadiran Mahasiswa Penghuni Lantai Asrama Universitas Andalas",
+        metaInfo: [
+          { label: "Unit Fasilitator", value: user?.nama || "Fasilitator Lantai Binaan Asrama Unand" },
+          { label: "Ringkasan Kehadiran", value: `${countHadir} Hadir · ${countIzin} Izin/Sakit · ${countBelum} Belum Absen · ${countAlpha} Alpha` }
+        ],
+        signerName: user?.nama || "Fasilitator Lantai",
+        signerRole: "Fasilitator Pendamping Asrama"
+      }
+    );
   };
 
   const handlePrintPDF = () => {
@@ -204,17 +338,41 @@ export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionM
     });
 
     if (selectedStudent.idUser) {
+      const targetSessionKey =
+        selectedStudent.sesiType === "malam" || filterSession === "malam"
+          ? "Malam"
+          : selectedStudent.sesiType === "pagi" || filterSession === "pagi"
+          ? "Subuh"
+          : undefined;
+      const noteText = manualNote || "Verifikasi manual oleh Fasilitator";
+
       try {
-        // Jika ada idPresensi (presensi sudah ada), gunakan updatePresensiStatus
-        // Jika belum ada, gunakan recordPresensi untuk membuat baru
         if (selectedStudent.idPresensi) {
-          await updatePresensiStatus(selectedStudent.idPresensi, manualStatus, manualNote || "Verifikasi manual oleh Fasilitator");
+          await updatePresensiStatus(selectedStudent.idPresensi, manualStatus, noteText);
+          setRawPresensiList((prev) =>
+            prev.map((p) =>
+              p.idPresensi === selectedStudent.idPresensi
+                ? { ...p, status: manualStatus, keterangan: noteText }
+                : p
+            )
+          );
         } else {
-          await recordPresensi({
+          const res = await recordPresensi({
             idUser: selectedStudent.idUser,
             status: manualStatus,
-            keterangan: manualNote || "Verifikasi manual oleh Fasilitator"
+            keterangan: noteText,
+            sesi: targetSessionKey
           });
+          const created = res?.presensi || {
+            idPresensi: Date.now(),
+            idUser: selectedStudent.idUser,
+            tanggal: selectedDate,
+            waktu: `${selectedDate}T${targetSessionKey === "Malam" ? "19:00:00" : "05:15:00"}`,
+            status: manualStatus,
+            sesi: targetSessionKey,
+            keterangan: noteText
+          };
+          setRawPresensiList((prev) => [created, ...prev]);
         }
         showToast(`Status presensi ${selectedStudent.name} diubah ke "${manualStatus}"`, "success");
       } catch (err) {
@@ -222,20 +380,6 @@ export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionM
         showToast("Gagal menyimpan presensi. Coba lagi.", "error");
       }
     }
-
-    setAttendanceList((prev) =>
-      prev.map((item) =>
-        item.idUser === selectedStudent.idUser || item.room === selectedStudent.room
-          ? {
-              ...item,
-              status: manualStatus,
-              time: manualStatus === "Hadir" ? `${currentTime} (Manual)` : "—",
-              radius: manualStatus === "Hadir" ? "Verifikasi Fasil" : "—",
-              keterangan: manualNote || "Verifikasi manual oleh Fasilitator"
-            }
-          : item
-      )
-    );
 
     setModalOpen(false);
   };
@@ -404,6 +548,264 @@ export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionM
         </button>
       </div>
 
+      {/* Kotak Pemilihan Hari (Klik kotak hari untuk menampilkan data presensi pada hari tersebut) & Filter Sesi */}
+      <div
+        style={{
+          backgroundColor: "#ffffff",
+          borderRadius: "18px",
+          border: "1px solid rgba(0, 0, 0, 0.05)",
+          padding: "18px 20px",
+          boxShadow: "0 2px 10px rgba(0, 0, 0, 0.03)",
+          display: "flex",
+          flexDirection: "column",
+          gap: "14px"
+        }}
+      >
+        {/* Bar Atas: Info Tanggal Aktif + Pilih Tanggal + Filter Sesi Pagi/Malam */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: "12px"
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "13.5px", fontWeight: "700", color: "#1c1c1e" }}>
+              <Calendar size={16} color="#007aff" />
+              <span>
+                {new Date(`${selectedDate}T00:00:00`).toLocaleDateString("id-ID", {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric"
+                })}
+              </span>
+            </div>
+
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val) {
+                  setSelectedDate(val);
+                  const picked = new Date(`${val}T00:00:00`);
+                  const todayD = new Date(`${todayISO}T00:00:00`);
+                  const diffDays = Math.round((picked - todayD) / (1000 * 60 * 60 * 24));
+                  if (diffDays <= 0 && (diffDays < dayRangeEndOffset - 6 || diffDays > dayRangeEndOffset)) {
+                    setDayRangeEndOffset(Math.min(0, diffDays + 3));
+                  }
+                }
+              }}
+              aria-label="Filter berdasarkan tanggal"
+              style={{
+                padding: "6px 10px",
+                borderRadius: "10px",
+                border: "1px solid #e5e5ea",
+                backgroundColor: "#f2f2f7",
+                fontSize: "12.5px",
+                fontWeight: "600",
+                color: "#1c1c1e",
+                cursor: "pointer",
+                outline: "none",
+                fontFamily: fontStack
+              }}
+            />
+
+            {selectedDate !== todayISO && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedDate(todayISO);
+                  setDayRangeEndOffset(0);
+                }}
+                style={{
+                  padding: "6px 10px",
+                  borderRadius: "10px",
+                  border: "1px solid rgba(0, 122, 255, 0.25)",
+                  backgroundColor: "rgba(0, 122, 255, 0.08)",
+                  color: "#007aff",
+                  fontSize: "12px",
+                  fontWeight: "600",
+                  cursor: "pointer",
+                  fontFamily: fontStack
+                }}
+              >
+                Hari Ini
+              </button>
+            )}
+          </div>
+
+          {/* Filter Sesi Presensi (Semua / Pagi / Malam) */}
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <span style={{ fontSize: "12.5px", fontWeight: "600", color: "#8e8e93" }}>Sesi:</span>
+            <div
+              style={{
+                display: "inline-flex",
+                backgroundColor: "#e5e5ea",
+                padding: "3px",
+                borderRadius: "11px",
+                gap: "2px"
+              }}
+            >
+              {[
+                { key: "semua", label: "Semua Sesi", icon: null },
+                { key: "pagi", label: "Pagi", icon: Sun },
+                { key: "malam", label: "Malam", icon: Moon }
+              ].map((tab) => {
+                const active = filterSession === tab.key;
+                const IconComp = tab.icon;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setFilterSession(tab.key)}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      border: "none",
+                      backgroundColor: active ? "#ffffff" : "transparent",
+                      color: active ? "#1c1c1e" : "#64748b",
+                      fontWeight: active ? "700" : "500",
+                      fontSize: "12.5px",
+                      padding: "6px 13px",
+                      borderRadius: "8px",
+                      cursor: "pointer",
+                      boxShadow: active ? "0 1px 4px rgba(0,0,0,0.1)" : "none",
+                      transition: "all 0.15s ease",
+                      fontFamily: fontStack
+                    }}
+                  >
+                    {IconComp && <IconComp size={13} color={active ? "#007aff" : "#64748b"} />}
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Strip Kotak Per Hari */}
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <button
+            type="button"
+            onClick={() => setDayRangeEndOffset((prev) => prev - 7)}
+            title="7 hari sebelumnya"
+            style={{
+              width: "34px",
+              height: "74px",
+              borderRadius: "12px",
+              border: "1px solid #e5e5ea",
+              backgroundColor: "#f8fafc",
+              color: "#475569",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              flexShrink: 0
+            }}
+          >
+            <ChevronLeft size={16} />
+          </button>
+
+          <div
+            style={{
+              flex: 1,
+              display: "grid",
+              gridTemplateColumns: "repeat(7, minmax(84px, 1fr))",
+              gap: "8px",
+              overflowX: "auto"
+            }}
+          >
+            {dayBoxes.map((day) => {
+              const isSelected = selectedDate === day.iso;
+              return (
+                <button
+                  key={day.iso}
+                  type="button"
+                  onClick={() => setSelectedDate(day.iso)}
+                  style={{
+                    border: isSelected ? "2px solid #007aff" : "1px solid #e5e5ea",
+                    backgroundColor: isSelected ? "#007aff" : day.isToday ? "#f0f7ff" : "#fafafc",
+                    color: isSelected ? "#ffffff" : "#1c1c1e",
+                    borderRadius: "14px",
+                    padding: "10px 8px",
+                    cursor: "pointer",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    gap: "3px",
+                    transition: "all 0.15s ease",
+                    boxShadow: isSelected ? "0 4px 12px rgba(0, 122, 255, 0.28)" : "none",
+                    fontFamily: fontStack
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: "10.5px",
+                      fontWeight: "600",
+                      textTransform: "uppercase",
+                      color: isSelected ? "rgba(255,255,255,0.85)" : day.isToday ? "#007aff" : "#8e8e93"
+                    }}
+                  >
+                    {day.isToday ? "Hari Ini" : day.dayShort}
+                  </span>
+                  <span style={{ fontSize: "17px", fontWeight: "700", lineHeight: 1.15 }}>
+                    {day.dateNum} {day.monthShort}
+                  </span>
+                  <span
+                    style={{
+                      marginTop: "2px",
+                      fontSize: "10.5px",
+                      fontWeight: "600",
+                      padding: "2px 7px",
+                      borderRadius: "8px",
+                      backgroundColor: isSelected
+                        ? "rgba(255,255,255,0.2)"
+                        : day.totalRecords > 0
+                        ? "rgba(52, 199, 89, 0.14)"
+                        : "rgba(142, 142, 147, 0.12)",
+                      color: isSelected
+                        ? "#ffffff"
+                        : day.totalRecords > 0
+                        ? "#15803d"
+                        : "#8e8e93"
+                    }}
+                  >
+                    {day.totalRecords > 0 ? `${day.hadirCount} Hadir` : "Kosong"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            disabled={dayRangeEndOffset >= 0}
+            onClick={() => setDayRangeEndOffset((prev) => Math.min(0, prev + 7))}
+            title="7 hari berikutnya"
+            style={{
+              width: "34px",
+              height: "74px",
+              borderRadius: "12px",
+              border: "1px solid #e5e5ea",
+              backgroundColor: dayRangeEndOffset >= 0 ? "#f1f5f9" : "#f8fafc",
+              color: dayRangeEndOffset >= 0 ? "#cbd5e1" : "#475569",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: dayRangeEndOffset >= 0 ? "not-allowed" : "pointer",
+              flexShrink: 0
+            }}
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      </div>
+
       {/* 2. Filter & Search Toolbar (Filter Kamar diganti Lantai sesuai revisi) */}
       <div
         style={{
@@ -520,7 +922,7 @@ export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionM
           <span style={{ fontSize: "13px", color: "#8e8e93" }}>
             Menampilkan <strong style={{ color: "#1c1c1e" }}>{filteredList.length}</strong> dari {attendanceList.length} mahasiswa
           </span>
-          {(searchQuery || filterStatus !== "semua" || filterFloor !== "semua") && (
+          {(searchQuery || filterStatus !== "semua" || filterFloor !== "semua" || filterSession !== "semua" || selectedDate !== todayISO) && (
             <button
               type="button"
               onClick={handleResetFilters}
@@ -575,6 +977,7 @@ export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionM
                 <th style={{ padding: "16px 20px" }}>Lantai</th>
                 <th style={{ padding: "16px 20px" }}>Kamar</th>
                 <th style={{ padding: "16px 20px" }}>Waktu Presensi</th>
+                <th style={{ padding: "16px 20px" }}>Sesi</th>
                 <th style={{ padding: "16px 20px" }}>Jarak / Radius</th>
                 <th style={{ padding: "16px 20px" }}>Status</th>
                 <th style={{ padding: "16px 20px", textAlign: "right" }}>Aksi</th>
@@ -583,7 +986,7 @@ export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionM
             <tbody>
               {filteredList.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ textAlign: "center", padding: "48px 16px", color: "#8e8e93" }}>
+                  <td colSpan={10} style={{ textAlign: "center", padding: "48px 16px", color: "#8e8e93" }}>
                     <div style={{ fontSize: "15px", fontWeight: "600", color: "#1c1c1e" }}>
                       Tidak Ada Data Mahasiswa yang Cocok
                     </div>
@@ -618,7 +1021,7 @@ export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionM
 
                   return (
                     <tr
-                      key={row.idUser || index}
+                      key={row.rowKey || row.idUser || index}
                       style={{
                         borderBottom: index === filteredList.length - 1 ? "none" : "1px solid #f2f2f7",
                         transition: "background-color 0.1s ease"
@@ -665,6 +1068,31 @@ export default function PresensiLantaiPage({ user, sessionConfig, onOpenSessionM
                       </td>
                       <td style={{ padding: "14px 20px", color: "#8e8e93" }}>
                         {row.time}
+                      </td>
+                      <td style={{ padding: "14px 20px" }}>
+                        <span
+                          style={{
+                            fontWeight: "600",
+                            fontSize: "11.5px",
+                            padding: "3px 9px",
+                            borderRadius: "8px",
+                            backgroundColor:
+                              row.sesiType === "pagi"
+                                ? "rgba(245, 158, 11, 0.12)"
+                                : row.sesiType === "malam"
+                                ? "rgba(88, 86, 214, 0.12)"
+                                : "#f2f2f7",
+                            color:
+                              row.sesiType === "pagi"
+                                ? "#b45309"
+                                : row.sesiType === "malam"
+                                ? "#5856d6"
+                                : "#8e8e93",
+                            whiteSpace: "nowrap"
+                          }}
+                        >
+                          {row.sesiLabel}
+                        </span>
                       </td>
                       <td style={{ padding: "14px 20px", color: "#8e8e93" }}>
                         {row.radius}

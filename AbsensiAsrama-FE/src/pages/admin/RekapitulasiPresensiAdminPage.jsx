@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { ArrowUpDown, RotateCcw, Filter, CheckCircle2, Download, Printer, UserCheck, AlertCircle, X } from "lucide-react";
+import { ArrowUpDown, RotateCcw, Filter, CheckCircle2, FileSpreadsheet, Printer, UserCheck, AlertCircle, X } from "lucide-react";
 import { getPresensi, getUsers, getRekapPresensi, getGedung } from "../../services/api";
-import { downloadCSV, printOfficialDocument } from "../../utils/exportUtils";
+import { downloadExcelHtml, printOfficialDocument } from "../../utils/exportUtils";
 import { showToast } from "../../utils/toast";
 
 export default function RekapitulasiPresensiAdminPage() {
@@ -93,29 +93,9 @@ export default function RekapitulasiPresensiAdminPage() {
     });
   }, [rawData]);
 
-  // Ringkasan KPI dihitung dari SELURUH mahasiswa pada periode yang dipilih
-  const totalHadir = mahasiswaData.reduce((acc, curr) => acc + (curr.hadir || 0), 0);
-  const totalIzin = mahasiswaData.reduce((acc, curr) => acc + (curr.izin || 0), 0);
-  const totalSakit = mahasiswaData.reduce((acc, curr) => acc + (curr.sakit || 0), 0);
-  const totalAlpha = mahasiswaData.reduce((acc, curr) => acc + (curr.alpha || 0), 0);
-  const avgPercentage =
-    mahasiswaData.length > 0
-      ? Math.round(
-          mahasiswaData.reduce((acc, curr) => acc + (curr.percentage || 0), 0) /
-            mahasiswaData.length
-        )
-      : 0;
-
-  // Data yang difilter di tabel (termasuk filter klik kartu Hadir, Izin, Sakit, Alpha)
-  const filteredList = useMemo(() => {
+  // Data yang difilter lokasi & pencarian (sebelum filter kartu status)
+  const baseLocationFiltered = useMemo(() => {
     return mahasiswaData.filter((item) => {
-      // 1. Filter Klik Kartu KPI (Hadir, Izin, Sakit, Alpha)
-      if (activeStatusCard === "hadir" && (item.hadir || 0) === 0) return false;
-      if (activeStatusCard === "izin" && (item.izin || 0) === 0) return false;
-      if (activeStatusCard === "sakit" && (item.sakit || 0) === 0) return false;
-      if (activeStatusCard === "alpha" && (item.alpha || 0) === 0) return false;
-
-      // 2. Filter Search (Nama / NIM / Kamar)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const matchName = item.nama?.toLowerCase().includes(q);
@@ -124,14 +104,12 @@ export default function RekapitulasiPresensiAdminPage() {
         if (!matchName && !matchNim && !matchRoom) return false;
       }
 
-      // 3. Filter Gedung
       if (buildingFilter !== "SEMUA") {
         if (!item.namaGedung?.toLowerCase().includes(buildingFilter.toLowerCase())) {
           return false;
         }
       }
 
-      // 4. Filter Lantai
       if (floorFilter !== "SEMUA") {
         const fl = parseInt(floorFilter.replace(/\D/g, ""), 10);
         if (!isNaN(fl) && item.lantai !== fl) {
@@ -141,7 +119,62 @@ export default function RekapitulasiPresensiAdminPage() {
 
       return true;
     });
-  }, [mahasiswaData, activeStatusCard, searchQuery, buildingFilter, floorFilter]);
+  }, [mahasiswaData, searchQuery, buildingFilter, floorFilter]);
+
+  // Ringkasan KPI dihitung dari data sesuai filter gedung/periode aktif
+  const totalHadir = baseLocationFiltered.reduce((acc, curr) => acc + (curr.hadir || 0), 0);
+  const totalIzin = baseLocationFiltered.reduce((acc, curr) => acc + (curr.izin || 0), 0);
+  const totalSakit = baseLocationFiltered.reduce((acc, curr) => acc + (curr.sakit || 0), 0);
+  const totalAlpha = baseLocationFiltered.reduce((acc, curr) => acc + (curr.alpha || 0), 0);
+  const avgPercentage =
+    baseLocationFiltered.length > 0
+      ? Math.round(
+          baseLocationFiltered.reduce((acc, curr) => acc + (curr.percentage || 0), 0) /
+            baseLocationFiltered.length
+        )
+      : 0;
+
+  // Ringkasan Rekapitulasi Per Gedung (untuk tampilan Semua Gedung)
+  const gedungSummaryList = useMemo(() => {
+    const namesFromApi = gedungList.map((g) => g.namaGedung).filter(Boolean);
+    const namesFromData = mahasiswaData.map((m) => m.namaGedung).filter(Boolean);
+    const allNames = Array.from(new Set([...namesFromApi, ...namesFromData]));
+
+    return allNames.map((namaGedung) => {
+      const items = mahasiswaData.filter(
+        (m) => (m.namaGedung || "").toLowerCase() === namaGedung.toLowerCase()
+      );
+      const hadir = items.reduce((acc, c) => acc + (c.hadir || 0), 0);
+      const izin = items.reduce((acc, c) => acc + (c.izin || 0), 0);
+      const sakit = items.reduce((acc, c) => acc + (c.sakit || 0), 0);
+      const alpha = items.reduce((acc, c) => acc + (c.alpha || 0), 0);
+      const avg =
+        items.length > 0
+          ? Math.round(items.reduce((acc, c) => acc + (c.percentage || 0), 0) / items.length)
+          : 0;
+
+      return {
+        namaGedung,
+        jumlahMahasiswa: items.length,
+        hadir,
+        izin,
+        sakit,
+        alpha,
+        avg
+      };
+    });
+  }, [gedungList, mahasiswaData]);
+
+  // Data yang difilter di tabel (termasuk filter klik kartu Hadir, Izin, Sakit, Alpha)
+  const filteredList = useMemo(() => {
+    return baseLocationFiltered.filter((item) => {
+      if (activeStatusCard === "hadir" && (item.hadir || 0) === 0) return false;
+      if (activeStatusCard === "izin" && (item.izin || 0) === 0) return false;
+      if (activeStatusCard === "sakit" && (item.sakit || 0) === 0) return false;
+      if (activeStatusCard === "alpha" && (item.alpha || 0) === 0) return false;
+      return true;
+    });
+  }, [baseLocationFiltered, activeStatusCard]);
 
   const handleResetFilter = () => {
     setSearchQuery("");
@@ -171,7 +204,7 @@ export default function RekapitulasiPresensiAdminPage() {
     }
   };
 
-  const handleExportCSV = () => {
+  const handleExportExcel = () => {
     if (filteredList.length === 0) {
       showToast("Tidak ada data presensi untuk diekspor.", "warning");
       return;
@@ -203,11 +236,33 @@ export default function RekapitulasiPresensiAdminPage() {
       `${r.percentage || 0}%`
     ]);
 
+    const fHadir = filteredList.reduce((acc, r) => acc + (r.hadir || 0), 0);
+    const fIzin = filteredList.reduce((acc, r) => acc + (r.izin || 0), 0);
+    const fSakit = filteredList.reduce((acc, r) => acc + (r.sakit || 0), 0);
+    const fAlpha = filteredList.reduce((acc, r) => acc + (r.alpha || 0), 0);
+    const fAvg = filteredList.length > 0
+      ? Math.round(filteredList.reduce((acc, r) => acc + (r.percentage || 0), 0) / filteredList.length)
+      : 0;
+
     const filterTag = activeStatusCard !== "semua" ? `_${activeStatusCard.toUpperCase()}` : "";
-    downloadCSV(
-      `Rekap_Presensi_Mahasiswa${filterTag}_${new Date().toISOString().slice(0, 10)}.csv`,
+    downloadExcelHtml(
+      `Laporan_Presensi_Mahasiswa${filterTag}_${new Date().toISOString().slice(0, 10)}.xls`,
+      "LAPORAN REKAPITULASI PRESENSI MAHASISWA ASRAMA",
       headers,
-      rows
+      rows,
+      {
+        subtitle: "Laporan Kehadiran Terintegrasi Penghuni UPT Asrama Mahasiswa Universitas Andalas",
+        metaInfo: [
+          { label: "Kategori Pengguna", value: "Mahasiswa Penghuni Asrama" },
+          { label: "Periode Laporan", value: `${periodFilter} (${fromDate} s/d ${toDate})` },
+          { label: "Filter Gedung / Lantai", value: `${buildingFilter === "SEMUA" ? "Semua Gedung" : buildingFilter} · ${floorFilter === "SEMUA" ? "Semua Lantai" : floorFilter}` },
+          { label: "Total Mahasiswa Ditampilkan", value: `${filteredList.length} Orang (Status: ${activeStatusCard.toUpperCase()})` },
+          { label: "Ringkasan Kehadiran", value: `${fHadir} Hadir · ${fIzin} Izin · ${fSakit} Sakit · ${fAlpha} Alpha (Rata-rata: ${fAvg}%)` }
+        ],
+        summaryRow: ["-", "-", "TOTAL / RATA-RATA", "-", `${filteredList.length} Mahasiswa`, fHadir, fIzin, fSakit, fAlpha, `${fAvg}%`],
+        signerName: "Kepala UPT Asrama Unand",
+        signerRole: "Kepala Unit Pelaksana Teknis Asrama"
+      }
     );
   };
 
@@ -240,6 +295,14 @@ export default function RekapitulasiPresensiAdminPage() {
       `${r.percentage || 0}%`
     ]);
 
+    const fHadir = filteredList.reduce((acc, r) => acc + (r.hadir || 0), 0);
+    const fIzin = filteredList.reduce((acc, r) => acc + (r.izin || 0), 0);
+    const fSakit = filteredList.reduce((acc, r) => acc + (r.sakit || 0), 0);
+    const fAlpha = filteredList.reduce((acc, r) => acc + (r.alpha || 0), 0);
+    const fAvg = filteredList.length > 0
+      ? Math.round(filteredList.reduce((acc, r) => acc + (r.percentage || 0), 0) / filteredList.length)
+      : 0;
+
     printOfficialDocument({
       title: "REKAPITULASI PRESENSI MAHASISWA ASRAMA",
       subtitle: "Laporan Kehadiran Terintegrasi Penghuni UPT Asrama Mahasiswa Universitas Andalas",
@@ -249,25 +312,21 @@ export default function RekapitulasiPresensiAdminPage() {
           value: "Mahasiswa Penghuni Asrama"
         },
         {
+          label: "Periode Laporan",
+          value: `${periodFilter} (${fromDate} s/d ${toDate})`
+        },
+        {
           label: "Total Mahasiswa Ditampilkan",
           value: `${filteredList.length} Orang (Filter: ${activeStatusCard.toUpperCase()})`
         },
         {
           label: "Ringkasan Kehadiran Periode Ini",
-          value: `${totalHadir} Hadir · ${totalIzin} Izin · ${totalSakit} Sakit · ${totalAlpha} Alpha (Rata-rata: ${avgPercentage}%)`
-        },
-        {
-          label: "Tanggal Cetak",
-          value: new Date().toLocaleDateString("id-ID", {
-            weekday: "long",
-            day: "numeric",
-            month: "long",
-            year: "numeric"
-          })
+          value: `${fHadir} Hadir · ${fIzin} Izin · ${fSakit} Sakit · ${fAlpha} Alpha (Rata-rata: ${fAvg}%)`
         }
       ],
       headers,
       rows,
+      summaryRow: ["-", "TOTAL / RATA-RATA", `${filteredList.length} Mahasiswa`, fHadir, fIzin, fSakit, fAlpha, `${fAvg}%`],
       signerName: "Kepala UPT Asrama Unand",
       signerRole: "Kepala Unit Pelaksana Teknis Asrama"
     });
@@ -322,7 +381,7 @@ export default function RekapitulasiPresensiAdminPage() {
 
           <button
             type="button"
-            onClick={handleExportCSV}
+            onClick={handleExportExcel}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -339,8 +398,8 @@ export default function RekapitulasiPresensiAdminPage() {
               fontFamily: fontStack
             }}
           >
-            <Download size={15} />
-            Ekspor Laporan (.CSV)
+            <FileSpreadsheet size={15} />
+            Unduh Laporan (.xls)
           </button>
         </div>
       </div>
@@ -656,7 +715,7 @@ export default function RekapitulasiPresensiAdminPage() {
                 fontFamily: fontStack
               }}
             >
-              <option value="SEMUA">Semua Asrama</option>
+              <option value="SEMUA">Semua Gedung</option>
               {gedungList.length > 0 ? (
                 gedungList.map((g) => (
                   <option key={g.idGedung} value={g.namaGedung}>
@@ -805,6 +864,68 @@ export default function RekapitulasiPresensiAdminPage() {
             <X size={14} />
             Tampilkan Semua
           </button>
+        </div>
+      )}
+
+      {/* Ringkasan Rekapitulasi Semua Gedung (ketika filter Semua Gedung aktif) */}
+      {buildingFilter === "SEMUA" && gedungSummaryList.length > 0 && (
+        <div
+          style={{
+            backgroundColor: "#ffffff",
+            borderRadius: "18px",
+            border: "1px solid rgba(0, 0, 0, 0.05)",
+            boxShadow: "0 2px 10px rgba(0, 0, 0, 0.03)",
+            overflow: "hidden"
+          }}
+        >
+          <div style={{ padding: "16px 20px", borderBottom: "1px solid #f2f2f7", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+            <div>
+              <h2 style={{ fontSize: "15.5px", fontWeight: "700", color: "#1c1c1e", margin: 0 }}>
+                Rekapitulasi Kehadiran Per Gedung ({gedungSummaryList.length} Gedung)
+              </h2>
+              <p style={{ fontSize: "12px", color: "#8e8e93", margin: "2px 0 0 0" }}>
+                Klik salah satu baris gedung untuk memfokuskan tabel mahasiswa pada gedung tersebut.
+              </p>
+            </div>
+          </div>
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13px" }}>
+              <thead>
+                <tr style={{ backgroundColor: "#fafafc", borderBottom: "1px solid #e5e5ea", color: "#8e8e93", fontSize: "11px", fontWeight: "600", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                  <th style={{ padding: "12px 20px" }}>Nama Gedung</th>
+                  <th style={{ padding: "12px 20px", textAlign: "center" }}>Mahasiswa</th>
+                  <th style={{ padding: "12px 20px", textAlign: "center" }}>Hadir</th>
+                  <th style={{ padding: "12px 20px", textAlign: "center" }}>Izin</th>
+                  <th style={{ padding: "12px 20px", textAlign: "center" }}>Sakit</th>
+                  <th style={{ padding: "12px 20px", textAlign: "center" }}>Alpha</th>
+                  <th style={{ padding: "12px 20px", textAlign: "right" }}>Kepatuhan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {gedungSummaryList.map((gs, idx) => (
+                  <tr
+                    key={gs.namaGedung}
+                    onClick={() => setBuildingFilter(gs.namaGedung)}
+                    style={{
+                      borderBottom: idx === gedungSummaryList.length - 1 ? "none" : "1px solid #f2f2f7",
+                      cursor: "pointer",
+                      transition: "background-color 0.1s ease"
+                    }}
+                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f8fafc")}
+                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
+                  >
+                    <td style={{ padding: "12px 20px", fontWeight: "600", color: "#007aff" }}>{gs.namaGedung}</td>
+                    <td style={{ padding: "12px 20px", textAlign: "center", fontWeight: "600", color: "#1c1c1e" }}>{gs.jumlahMahasiswa}</td>
+                    <td style={{ padding: "12px 20px", textAlign: "center", fontWeight: "600", color: "#34c759" }}>{gs.hadir}</td>
+                    <td style={{ padding: "12px 20px", textAlign: "center", fontWeight: "600", color: "#007aff" }}>{gs.izin}</td>
+                    <td style={{ padding: "12px 20px", textAlign: "center", fontWeight: "600", color: "#eab308" }}>{gs.sakit}</td>
+                    <td style={{ padding: "12px 20px", textAlign: "center", fontWeight: "600", color: "#ff3b30" }}>{gs.alpha}</td>
+                    <td style={{ padding: "12px 20px", textAlign: "right", fontWeight: "700", color: gs.avg >= 80 ? "#34c759" : "#8e8e93" }}>{gs.avg}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

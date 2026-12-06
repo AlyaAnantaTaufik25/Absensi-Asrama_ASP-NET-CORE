@@ -10,7 +10,9 @@ import {
   Building,
   Layers,
   DoorClosed,
-  Navigation
+  Navigation,
+  Eye,
+  Users
 } from "lucide-react";
 import { API_BASE_URL, getUsers } from "../../services/api";
 import { showToast } from "../../utils/toast";
@@ -98,16 +100,16 @@ function BuildingMapPicker({ lat, lng, radius, onChangeLocation }) {
 }
 
 export default function MasterDataPage() {
-  const [activeSubTab, setActiveSubTab] = useState("gedung"); // "gedung" | "lantai" | "kamar"
   const [searchQuery, setSearchQuery] = useState("");
 
   const [showModalGedung, setShowModalGedung] = useState(false);
-  const [showModalLantai, setShowModalLantai] = useState(false);
   const [showModalKamar, setShowModalKamar] = useState(false);
+  const [detailGedung, setDetailGedung] = useState(null);
+  const [detailFloorFilter, setDetailFloorFilter] = useState("semua");
 
   const [gedungList, setGedungList] = useState([]);
   const [kamarList, setKamarList] = useState([]);
-  const [lantaiList, setLantaiList] = useState([]);
+  const [penghuniList, setPenghuniList] = useState([]);
   const [fasilOptions, setFasilOptions] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -189,31 +191,11 @@ export default function MasterDataPage() {
           data.map((k) => ({
             id: k.noKamar,
             nomor: k.noKamar,
+            noKamar: k.noKamar,
             gedung: k.namaGedung || "-",
             lantai: String(k.lantai),
             idGedung: k.idGedung,
-            kapasitas: "4 Orang",
-            terisi: "Terisi"
-          }))
-        );
-
-        const lantaiMap = {};
-        data.forEach((k) => {
-          const key = `${k.idGedung}-${k.lantai}`;
-          if (!lantaiMap[key]) {
-            lantaiMap[key] = {
-              id: key,
-              gedung: k.namaGedung || "-",
-              nomor: `Lantai ${k.lantai}`,
-              kamar: 0
-            };
-          }
-          lantaiMap[key].kamar++;
-        });
-        setLantaiList(
-          Object.values(lantaiMap).map((l) => ({
-            ...l,
-            kamar: `${l.kamar} Kamar`
+            kapasitas: 4
           }))
         );
         setError(null);
@@ -232,11 +214,11 @@ export default function MasterDataPage() {
           data.map((k) => ({
             id: k.noKamar,
             nomor: k.noKamar,
+            noKamar: k.noKamar,
             gedung: k.namaGedung || "-",
             lantai: String(k.lantai),
             idGedung: k.idGedung,
-            kapasitas: "4 Orang",
-            terisi: "Terisi"
+            kapasitas: 4
           }))
         );
       } catch {}
@@ -251,6 +233,11 @@ export default function MasterDataPage() {
         setFasilOptions(
           users.filter(
             (u) => u.role?.toLowerCase() === "fasil" || u.role?.toLowerCase() === "admin"
+          )
+        );
+        setPenghuniList(
+          users.filter(
+            (u) => u.role?.toLowerCase() === "penghuni" || u.role?.toLowerCase() === "mahasiswa"
           )
         );
       }
@@ -316,12 +303,12 @@ export default function MasterDataPage() {
     setShowModalGedung(true);
   };
 
-  const handleOpenTambahKamar = () => {
+  const handleOpenTambahKamar = (defaultGedungId = null) => {
     setEditingKamar(null);
     setFormKamar({
       noKamar: "",
       lantai: "1",
-      idGedung: gedungList[0]?.id ? String(gedungList[0].id) : ""
+      idGedung: defaultGedungId ? String(defaultGedungId) : (gedungList[0]?.id ? String(gedungList[0].id) : "")
     });
     setShowModalKamar(true);
   };
@@ -433,17 +420,49 @@ export default function MasterDataPage() {
     }
   };
 
-  const filteredGedung = gedungList.filter(
+  const enrichedGedung = gedungList.map((g) => {
+    const roomsInGedung = kamarList.filter(
+      (k) => k.idGedung === g.id || k.gedung?.toLowerCase() === g.nama?.toLowerCase()
+    );
+    const floors = Array.from(new Set(roomsInGedung.map((k) => k.lantai))).sort((a, b) => Number(a) - Number(b));
+    const roomDetails = roomsInGedung.map((k) => {
+      const occupants = penghuniList.filter(
+        (u) => (u.nomorKamar || "").trim().toLowerCase() === (k.nomor || "").trim().toLowerCase()
+      );
+      return {
+        ...k,
+        occupants,
+        isOccupied: occupants.length > 0
+      };
+    });
+    const occupiedRoomsCount = roomDetails.filter((r) => r.isOccupied).length;
+    const totalOccupants = roomDetails.reduce((acc, r) => acc + r.occupants.length, 0);
+
+    return {
+      ...g,
+      floors,
+      totalFloors: floors.length,
+      totalRooms: roomDetails.length,
+      occupiedRoomsCount,
+      totalOccupants,
+      roomDetails
+    };
+  });
+
+  const filteredGedung = enrichedGedung.filter(
     (g) =>
       g.nama.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      g.fasil.toLowerCase().includes(searchQuery.toLowerCase())
+      g.fasil.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      g.roomDetails.some(
+        (r) =>
+          r.nomor.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          r.occupants.some((o) => o.nama?.toLowerCase().includes(searchQuery.toLowerCase()))
+      )
   );
 
-  const filteredKamar = kamarList.filter(
-    (k) =>
-      k.nomor.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      k.gedung.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const activeDetailGedung = detailGedung
+    ? enrichedGedung.find((g) => g.id === detailGedung.id) || detailGedung
+    : null;
 
   const fontStack = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif';
 
@@ -470,92 +489,11 @@ export default function MasterDataPage() {
           Data Gedung Asrama
         </h1>
         <p style={{ fontSize: "14px", color: "#8e8e93", margin: 0 }}>
-          Kelola data gedung, penugasan fasilitator pengelola, struktur lantai, dan kamar asrama.
+          Kelola data gedung asrama, fasilitator pengelola, serta detail lantai, status keterisian, dan penghuni kamar.
         </p>
       </div>
 
-      {/* 2. Apple HIG Segmented Subtabs: Gedung | Lantai | Kamar */}
-      <div
-        style={{
-          display: "inline-flex",
-          backgroundColor: "#e5e5ea",
-          padding: "3px",
-          borderRadius: "12px",
-          gap: "2px",
-          alignSelf: "flex-start"
-        }}
-      >
-        <button
-          onClick={() => setActiveSubTab("gedung")}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-            padding: "7px 18px",
-            borderRadius: "10px",
-            border: "none",
-            backgroundColor: activeSubTab === "gedung" ? "#ffffff" : "transparent",
-            color: activeSubTab === "gedung" ? "#1c1c1e" : "#8e8e93",
-            fontWeight: "600",
-            fontSize: "13px",
-            cursor: "pointer",
-            boxShadow: activeSubTab === "gedung" ? "0 2px 6px rgba(0, 0, 0, 0.08)" : "none",
-            transition: "all 0.15s ease",
-            fontFamily: fontStack
-          }}
-        >
-          <Building size={15} />
-          Gedung ({gedungList.length})
-        </button>
-
-        <button
-          onClick={() => setActiveSubTab("lantai")}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-            padding: "7px 18px",
-            borderRadius: "10px",
-            border: "none",
-            backgroundColor: activeSubTab === "lantai" ? "#ffffff" : "transparent",
-            color: activeSubTab === "lantai" ? "#1c1c1e" : "#8e8e93",
-            fontWeight: "600",
-            fontSize: "13px",
-            cursor: "pointer",
-            boxShadow: activeSubTab === "lantai" ? "0 2px 6px rgba(0, 0, 0, 0.08)" : "none",
-            transition: "all 0.15s ease",
-            fontFamily: fontStack
-          }}
-        >
-          <Layers size={15} />
-          Lantai ({lantaiList.length})
-        </button>
-
-        <button
-          onClick={() => setActiveSubTab("kamar")}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-            padding: "7px 18px",
-            borderRadius: "10px",
-            border: "none",
-            backgroundColor: activeSubTab === "kamar" ? "#ffffff" : "transparent",
-            color: activeSubTab === "kamar" ? "#1c1c1e" : "#8e8e93",
-            fontWeight: "600",
-            fontSize: "13px",
-            cursor: "pointer",
-            boxShadow: activeSubTab === "kamar" ? "0 2px 6px rgba(0, 0, 0, 0.08)" : "none",
-            transition: "all 0.15s ease",
-            fontFamily: fontStack
-          }}
-        >
-          <DoorClosed size={15} />
-          Kamar ({kamarList.length})
-        </button>
-      </div>
-
-      {/* 3. Main Data Card */}
+      {/* 2. Main Unified Data Card (Satu Kolom Terpadu) */}
       <div
         style={{
           backgroundColor: "#ffffff",
@@ -576,7 +514,7 @@ export default function MasterDataPage() {
               borderRadius: "12px",
               border: "1px solid #e5e5ea",
               padding: "8px 14px",
-              maxWidth: "360px",
+              maxWidth: "380px",
               flex: 1
             }}
           >
@@ -585,7 +523,7 @@ export default function MasterDataPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={`Cari data ${activeSubTab}...`}
+              placeholder="Cari gedung, fasilitator, kamar, atau penghuni..."
               style={{
                 width: "100%",
                 border: "none",
@@ -598,8 +536,31 @@ export default function MasterDataPage() {
             />
           </div>
 
-          {activeSubTab === "gedung" && (
+          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
             <button
+              type="button"
+              onClick={() => handleOpenTambahKamar()}
+              style={{
+                backgroundColor: "#f2f2f7",
+                border: "1px solid #e5e5ea",
+                color: "#1c1c1e",
+                fontWeight: "600",
+                fontSize: "13px",
+                padding: "9px 16px",
+                borderRadius: "10px",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                cursor: "pointer",
+                fontFamily: fontStack
+              }}
+            >
+              <Plus size={15} color="#007aff" />
+              Tambah Kamar
+            </button>
+
+            <button
+              type="button"
               onClick={handleOpenTambahGedung}
               style={{
                 backgroundColor: "#007aff",
@@ -620,221 +581,318 @@ export default function MasterDataPage() {
               <Plus size={15} />
               Tambah Gedung
             </button>
-          )}
-
-          {activeSubTab === "kamar" && (
-            <button
-              onClick={handleOpenTambahKamar}
-              style={{
-                backgroundColor: "#007aff",
-                border: "none",
-                color: "#ffffff",
-                fontWeight: "600",
-                fontSize: "13px",
-                padding: "9px 18px",
-                borderRadius: "10px",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-                cursor: "pointer",
-                boxShadow: "0 2px 8px rgba(0, 122, 255, 0.3)",
-                fontFamily: fontStack
-              }}
-            >
-              <Plus size={15} />
-              Tambah Kamar
-            </button>
-          )}
+          </div>
         </div>
 
-        {/* 3.1 Gedung Table */}
-        {activeSubTab === "gedung" && (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13.5px" }}>
-              <thead>
-                <tr style={{ backgroundColor: "#fafafc", borderBottom: "1px solid #e5e5ea", color: "#8e8e93", fontSize: "11.5px", fontWeight: "600", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  <th style={{ padding: "16px 20px" }}>Nama Gedung</th>
-                  <th style={{ padding: "16px 20px" }}>Latitude</th>
-                  <th style={{ padding: "16px 20px" }}>Longitude</th>
-                  <th style={{ padding: "16px 20px" }}>Radius Geofence</th>
-                  <th style={{ padding: "16px 20px" }}>Fasilitator Pengelola</th>
-                  <th style={{ padding: "16px 20px", textAlign: "right" }}>Aksi</th>
+        {/* Tabel Tunggal Data Gedung Asrama */}
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13.5px" }}>
+            <thead>
+              <tr style={{ backgroundColor: "#fafafc", borderBottom: "1px solid #e5e5ea", color: "#8e8e93", fontSize: "11.5px", fontWeight: "600", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                <th style={{ padding: "16px 20px" }}>Gedung Asrama</th>
+                <th style={{ padding: "16px 20px" }}>Fasilitator</th>
+                <th style={{ padding: "16px 20px" }}>Lantai & Kamar</th>
+                <th style={{ padding: "16px 20px" }}>Status Keterisian</th>
+                <th style={{ padding: "16px 20px" }}>Geofence</th>
+                <th style={{ padding: "16px 20px", textAlign: "right" }}>Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredGedung.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: "center", padding: "48px 16px", color: "#8e8e93" }}>
+                    Belum ada data gedung di database.
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {filteredGedung.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} style={{ textAlign: "center", padding: "48px 16px", color: "#8e8e93" }}>
-                      Belum ada data gedung di database.
+              ) : (
+                filteredGedung.map((g, index) => (
+                  <tr
+                    key={g.id}
+                    style={{
+                      borderBottom: index === filteredGedung.length - 1 ? "none" : "1px solid #f2f2f7",
+                      transition: "background-color 0.1s ease"
+                    }}
+                    onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f9f9fb")}
+                    onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
+                  >
+                    <td style={{ padding: "14px 20px" }}>
+                      <div style={{ fontWeight: "700", color: "#1c1c1e" }}>{g.nama}</div>
+                      <div style={{ fontSize: "11.5px", color: "#8e8e93", marginTop: "2px" }}>
+                        {g.lat}, {g.lng}
+                      </div>
+                    </td>
+                    <td style={{ padding: "14px 20px", color: "#1c1c1e", fontWeight: "500" }}>
+                      {g.fasil}
+                    </td>
+                    <td style={{ padding: "14px 20px" }}>
+                      <div style={{ fontWeight: "600", color: "#1c1c1e" }}>
+                        {g.totalFloors} Lantai · {g.totalRooms} Kamar
+                      </div>
+                    </td>
+                    <td style={{ padding: "14px 20px" }}>
+                      <span
+                        style={{
+                          fontWeight: "600",
+                          fontSize: "12px",
+                          padding: "4px 10px",
+                          borderRadius: "10px",
+                          backgroundColor: g.occupiedRoomsCount > 0 ? "rgba(52, 199, 89, 0.12)" : "rgba(142, 142, 147, 0.12)",
+                          color: g.occupiedRoomsCount > 0 ? "#15803d" : "#64748b",
+                          display: "inline-block"
+                        }}
+                      >
+                        {g.occupiedRoomsCount}/{g.totalRooms} Terisi ({g.totalOccupants} Penghuni)
+                      </span>
+                    </td>
+                    <td style={{ padding: "14px 20px" }}>
+                      <span style={{ fontWeight: "600", color: "#007aff", backgroundColor: "rgba(0, 122, 255, 0.08)", padding: "3px 8px", borderRadius: "6px", fontSize: "12px" }}>
+                        Radius {g.radius}
+                      </span>
+                    </td>
+                    <td style={{ padding: "14px 20px", textAlign: "right" }}>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDetailGedung(g);
+                            setDetailFloorFilter("semua");
+                          }}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "5px",
+                            backgroundColor: "rgba(0, 122, 255, 0.08)",
+                            border: "1px solid rgba(0, 122, 255, 0.2)",
+                            color: "#007aff",
+                            borderRadius: "8px",
+                            padding: "5px 11px",
+                            fontSize: "12px",
+                            fontWeight: "600",
+                            cursor: "pointer",
+                            fontFamily: fontStack
+                          }}
+                          title="Lihat detail lantai, status kamar, dan penghuni"
+                        >
+                          <Eye size={13} />
+                          <span>Detail Kamar</span>
+                        </button>
+                        <button
+                          type="button"
+                          style={{ border: "none", background: "none", color: "#8e8e93", cursor: "pointer", padding: "5px" }}
+                          title="Edit Gedung"
+                          onClick={() => handleOpenEditGedung(g)}
+                        >
+                          <Edit2 size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          style={{ border: "none", background: "none", color: "#ff3b30", cursor: "pointer", padding: "5px" }}
+                          title="Hapus Gedung"
+                          onClick={() => handleDeleteGedung(g.id, g.nama)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
-                ) : (
-                  filteredGedung.map((g, index) => (
-                    <tr
-                      key={g.id}
-                      style={{
-                        borderBottom: index === filteredGedung.length - 1 ? "none" : "1px solid #f2f2f7",
-                        transition: "background-color 0.1s ease"
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f9f9fb")}
-                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-                    >
-                      <td style={{ padding: "14px 20px" }}>
-                        <span style={{ fontWeight: "600", color: "#1c1c1e" }}>{g.nama}</span>
-                      </td>
-                      <td style={{ padding: "14px 20px", color: "#8e8e93" }}>{g.lat}</td>
-                      <td style={{ padding: "14px 20px", color: "#8e8e93" }}>{g.lng}</td>
-                      <td style={{ padding: "14px 20px" }}>
-                        <span style={{ fontWeight: "600", color: "#007aff", backgroundColor: "rgba(0, 122, 255, 0.08)", padding: "3px 8px", borderRadius: "6px", fontSize: "12px" }}>
-                          {g.radius}
-                        </span>
-                      </td>
-                      <td style={{ padding: "14px 20px", color: "#1c1c1e", fontWeight: "500" }}>
-                        {g.fasil}
-                      </td>
-                      <td style={{ padding: "14px 20px", textAlign: "right" }}>
-                        <div style={{ display: "inline-flex", gap: "6px" }}>
-                          <button
-                            style={{ border: "none", background: "none", color: "#8e8e93", cursor: "pointer", padding: "5px" }}
-                            title="Edit Gedung"
-                            onClick={() => handleOpenEditGedung(g)}
-                          >
-                            <Edit2 size={15} />
-                          </button>
-                          <button
-                            style={{ border: "none", background: "none", color: "#ff3b30", cursor: "pointer", padding: "5px" }}
-                            title="Hapus Gedung"
-                            onClick={() => handleDeleteGedung(g.id, g.nama)}
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* 3.2 Lantai Table */}
-        {activeSubTab === "lantai" && (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13.5px" }}>
-              <thead>
-                <tr style={{ backgroundColor: "#fafafc", borderBottom: "1px solid #e5e5ea", color: "#8e8e93", fontSize: "11.5px", fontWeight: "600", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  <th style={{ padding: "16px 20px" }}>Gedung</th>
-                  <th style={{ padding: "16px 20px" }}>Lantai</th>
-                  <th style={{ padding: "16px 20px" }}>Total Kamar</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lantaiList.length === 0 ? (
-                  <tr>
-                    <td colSpan={3} style={{ textAlign: "center", padding: "48px 16px", color: "#8e8e93" }}>
-                      Belum ada data lantai di database.
-                    </td>
-                  </tr>
-                ) : (
-                  lantaiList.map((l, index) => (
-                    <tr
-                      key={l.id}
-                      style={{
-                        borderBottom: index === lantaiList.length - 1 ? "none" : "1px solid #f2f2f7",
-                        transition: "background-color 0.1s ease"
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f9f9fb")}
-                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-                    >
-                      <td style={{ padding: "14px 20px", fontWeight: "600", color: "#1c1c1e" }}>
-                        {l.gedung}
-                      </td>
-                      <td style={{ padding: "14px 20px", color: "#1c1c1e" }}>{l.nomor}</td>
-                      <td style={{ padding: "14px 20px" }}>
-                        <span style={{ fontWeight: "600", color: "#007aff", backgroundColor: "rgba(0, 122, 255, 0.08)", padding: "3px 8px", borderRadius: "6px", fontSize: "12px" }}>
-                          {l.kamar}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* 3.3 Kamar Table */}
-        {activeSubTab === "kamar" && (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13.5px" }}>
-              <thead>
-                <tr style={{ backgroundColor: "#fafafc", borderBottom: "1px solid #e5e5ea", color: "#8e8e93", fontSize: "11.5px", fontWeight: "600", textTransform: "uppercase", letterSpacing: "0.5px" }}>
-                  <th style={{ padding: "16px 20px" }}>Nomor Kamar</th>
-                  <th style={{ padding: "16px 20px" }}>Gedung</th>
-                  <th style={{ padding: "16px 20px" }}>Lantai</th>
-                  <th style={{ padding: "16px 20px" }}>Kapasitas</th>
-                  <th style={{ padding: "16px 20px" }}>Status</th>
-                  <th style={{ padding: "16px 20px", textAlign: "right" }}>Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredKamar.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} style={{ textAlign: "center", padding: "48px 16px", color: "#8e8e93" }}>
-                      Belum ada data kamar di database.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredKamar.map((k, index) => (
-                    <tr
-                      key={k.id}
-                      style={{
-                        borderBottom: index === filteredKamar.length - 1 ? "none" : "1px solid #f2f2f7",
-                        transition: "background-color 0.1s ease"
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f9f9fb")}
-                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-                    >
-                      <td style={{ padding: "14px 20px" }}>
-                        <span style={{ fontWeight: "600", color: "#007aff", backgroundColor: "rgba(0, 122, 255, 0.08)", padding: "3px 8px", borderRadius: "6px", fontSize: "12px" }}>
-                          {k.nomor}
-                        </span>
-                      </td>
-                      <td style={{ padding: "14px 20px", color: "#1c1c1e", fontWeight: "500" }}>{k.gedung}</td>
-                      <td style={{ padding: "14px 20px", color: "#8e8e93" }}>Lantai {k.lantai}</td>
-                      <td style={{ padding: "14px 20px", color: "#8e8e93" }}>{k.kapasitas}</td>
-                      <td style={{ padding: "14px 20px" }}>
-                        <span style={{ backgroundColor: "rgba(52, 199, 89, 0.12)", color: "#34c759", fontSize: "12px", fontWeight: "600", padding: "4px 10px", borderRadius: "12px" }}>
-                          {k.terisi}
-                        </span>
-                      </td>
-                      <td style={{ padding: "14px 20px", textAlign: "right" }}>
-                        <div style={{ display: "inline-flex", gap: "6px" }}>
-                          <button
-                            style={{ border: "none", background: "none", color: "#8e8e93", cursor: "pointer", padding: "5px" }}
-                            title="Edit Kamar"
-                            onClick={() => handleOpenEditKamar(k)}
-                          >
-                            <Edit2 size={15} />
-                          </button>
-                          <button
-                            style={{ border: "none", background: "none", color: "#ff3b30", cursor: "pointer", padding: "5px" }}
-                            title="Hapus Kamar"
-                            onClick={() => handleDeleteKamar(k.nomor)}
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
+
+      {/* MODAL: Detail Lantai, Status Kamar & Penghuni Gedung */}
+      {activeDetailGedung && (
+        <div
+          className="mynava-modal-overlay"
+          onClick={() => setDetailGedung(null)}
+        >
+          <div
+            className="mynava-modal-card"
+            style={{
+              maxWidth: "780px",
+              padding: "26px",
+              fontFamily: fontStack,
+              display: "flex",
+              flexDirection: "column",
+              gap: "16px",
+              maxHeight: "88vh"
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px" }}>
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <h3 style={{ fontSize: "19px", fontWeight: "700", color: "#1c1c1e", margin: 0 }}>
+                    {activeDetailGedung.nama}
+                  </h3>
+                  <span style={{ fontSize: "11.5px", fontWeight: "600", color: "#007aff", backgroundColor: "rgba(0,122,255,0.1)", padding: "3px 10px", borderRadius: "10px" }}>
+                    {activeDetailGedung.totalFloors} Lantai · {activeDetailGedung.totalRooms} Kamar
+                  </span>
+                </div>
+                <p style={{ fontSize: "12.5px", color: "#64748b", margin: "4px 0 0 0" }}>
+                  Fasilitator: <strong>{activeDetailGedung.fasil}</strong> · Kamar Terisi: <strong>{activeDetailGedung.occupiedRoomsCount}/{activeDetailGedung.totalRooms}</strong> · Total Penghuni: <strong>{activeDetailGedung.totalOccupants} Orang</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                className="mynava-modal-close-btn"
+                onClick={() => setDetailGedung(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Filter Lantai & Tambah Kamar */}
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                <span style={{ fontSize: "12.5px", fontWeight: "600", color: "#64748b" }}>Filter Lantai:</span>
+                <select
+                  value={detailFloorFilter}
+                  onChange={(e) => setDetailFloorFilter(e.target.value)}
+                  style={{
+                    padding: "7px 12px",
+                    borderRadius: "10px",
+                    border: "1px solid #e5e5ea",
+                    backgroundColor: "#f2f2f7",
+                    fontSize: "13px",
+                    color: "#1c1c1e",
+                    outline: "none",
+                    fontFamily: fontStack
+                  }}
+                >
+                  <option value="semua">Semua Lantai ({activeDetailGedung.totalRooms} Kamar)</option>
+                  {activeDetailGedung.floors.map((fl) => (
+                    <option key={fl} value={fl}>
+                      Lantai {fl}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleOpenTambahKamar(activeDetailGedung.id)}
+                style={{
+                  backgroundColor: "#007aff",
+                  border: "none",
+                  color: "#ffffff",
+                  fontWeight: "600",
+                  fontSize: "12.5px",
+                  padding: "8px 14px",
+                  borderRadius: "10px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  cursor: "pointer",
+                  fontFamily: fontStack
+                }}
+              >
+                <Plus size={14} />
+                Tambah Kamar di Gedung Ini
+              </button>
+            </div>
+
+            {/* Daftar Kamar, Status Terisi/Kosong & Siapa yang Mengisi */}
+            <div style={{ overflowY: "auto", border: "1px solid #e5e5ea", borderRadius: "14px" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13px" }}>
+                <thead>
+                  <tr style={{ backgroundColor: "#fafafc", borderBottom: "1px solid #e5e5ea", color: "#8e8e93", fontSize: "11px", fontWeight: "600", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                    <th style={{ padding: "12px 14px" }}>No. Kamar</th>
+                    <th style={{ padding: "12px 14px" }}>Lantai</th>
+                    <th style={{ padding: "12px 14px" }}>Status Kamar</th>
+                    <th style={{ padding: "12px 14px" }}>Penghuni Kamar</th>
+                    <th style={{ padding: "12px 14px", textAlign: "right" }}>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(() => {
+                    const rooms = activeDetailGedung.roomDetails.filter(
+                      (r) => detailFloorFilter === "semua" || String(r.lantai) === String(detailFloorFilter)
+                    );
+                    if (rooms.length === 0) {
+                      return (
+                        <tr>
+                          <td colSpan={5} style={{ textAlign: "center", padding: "32px", color: "#8e8e93" }}>
+                            Belum ada data kamar di gedung/lantai ini.
+                          </td>
+                        </tr>
+                      );
+                    }
+                    return rooms.map((k, idx) => (
+                      <tr
+                        key={k.id}
+                        style={{
+                          borderBottom: idx === rooms.length - 1 ? "none" : "1px solid #f2f2f7"
+                        }}
+                      >
+                        <td style={{ padding: "12px 14px" }}>
+                          <span style={{ fontWeight: "700", color: "#007aff", backgroundColor: "rgba(0, 122, 255, 0.08)", padding: "3px 8px", borderRadius: "6px", fontSize: "12px" }}>
+                            {k.nomor}
+                          </span>
+                        </td>
+                        <td style={{ padding: "12px 14px", color: "#475569", fontWeight: "500" }}>
+                          Lantai {k.lantai}
+                        </td>
+                        <td style={{ padding: "12px 14px" }}>
+                          {k.isOccupied ? (
+                            <span style={{ backgroundColor: "rgba(52, 199, 89, 0.14)", color: "#15803d", fontSize: "11.5px", fontWeight: "700", padding: "4px 10px", borderRadius: "12px", display: "inline-block", whiteSpace: "nowrap" }}>
+                              Sudah Terisi ({k.occupants.length}/{k.kapasitas})
+                            </span>
+                          ) : (
+                            <span style={{ backgroundColor: "rgba(142, 142, 147, 0.12)", color: "#64748b", fontSize: "11.5px", fontWeight: "600", padding: "4px 10px", borderRadius: "12px", display: "inline-block", whiteSpace: "nowrap" }}>
+                              Kosong (0/{k.kapasitas})
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ padding: "12px 14px" }}>
+                          {k.isOccupied ? (
+                            <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                              {k.occupants.map((occ) => (
+                                <div key={occ.idUser} style={{ fontSize: "12.5px", color: "#1c1c1e", fontWeight: "600" }}>
+                                  {occ.nama}{" "}
+                                  <span style={{ fontSize: "11.5px", color: "#8e8e93", fontWeight: "500" }}>
+                                    ({occ.nim})
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <span style={{ fontSize: "12px", color: "#94a3b8", fontStyle: "italic" }}>
+                              Belum ada penghuni
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ padding: "12px 14px", textAlign: "right" }}>
+                          <div style={{ display: "inline-flex", gap: "6px" }}>
+                            <button
+                              type="button"
+                              style={{ border: "none", background: "none", color: "#8e8e93", cursor: "pointer", padding: "4px" }}
+                              title="Edit Kamar"
+                              onClick={() => handleOpenEditKamar(k)}
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              style={{ border: "none", background: "none", color: "#ff3b30", cursor: "pointer", padding: "4px" }}
+                              title="Hapus Kamar"
+                              onClick={() => handleDeleteKamar(k.nomor)}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ));
+                  })()}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL: Tambah / Edit Gedung */}
       {showModalGedung && (

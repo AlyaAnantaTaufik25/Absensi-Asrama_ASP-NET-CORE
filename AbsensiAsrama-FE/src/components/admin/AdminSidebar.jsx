@@ -4,7 +4,7 @@ import {
   Users,
   KeyRound,
   BarChart3,
-  User,
+  Settings,
   X
 } from "lucide-react";
 import "../penghuni/PenghuniSidebar.css";
@@ -21,7 +21,7 @@ export default function AdminSidebar({
     { id: "data-penghuni", label: "Data Mahasiswa", icon: Users },
     { id: "akun-pengguna", label: "Akun & Data Fasil", icon: KeyRound },
     { id: "rekapitulasi", label: "Rekapitulasi Presensi", icon: BarChart3 },
-    { id: "profil", label: "Profil Saya", icon: User }
+    { id: "profil", label: "Pengaturan", icon: Settings }
   ];
 
   const handleSelectTab = (id) => {

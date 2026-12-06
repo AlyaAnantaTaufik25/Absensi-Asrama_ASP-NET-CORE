@@ -75,7 +75,7 @@ export default function FasilContainer({ user, onLogout, onUpdateUser }) {
     "keluar-masuk": "Log Keluar Masuk",
     rekap: "Rekapitulasi Kehadiran",
     laporan: "Event / Acara Kegiatan",
-    profil: "Pengaturan Profil"
+    profil: "Pengaturan"
   };
 
   return (

@@ -19,7 +19,7 @@ export default function AdminContainer({ user, onLogout, onUpdateUser }) {
     "data-fasil": "Akun Pengguna & Data Fasilitator",
     "akun-pengguna": "Akun Pengguna & Data Fasilitator",
     rekapitulasi: "Rekapitulasi Presensi",
-    profil: "Pengaturan Profil"
+    profil: "Pengaturan"
   };
 
   return (

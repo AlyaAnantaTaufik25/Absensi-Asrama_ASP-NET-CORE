@@ -14,6 +14,8 @@ import { showToast } from "../../utils/toast";
 export default function DataPenghuniPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [gedungFilter, setGedungFilter] = useState("Semua Gedung");
+  const [lantaiFilter, setLantaiFilter] = useState("Semua Lantai");
+  const [kamarFilter, setKamarFilter] = useState("Semua Kamar");
   const [statusFilter, setStatusFilter] = useState("Semua Status");
   const [showModal, setShowModal] = useState(false);
   const [editingPenghuni, setEditingPenghuni] = useState(null);
@@ -23,20 +25,50 @@ export default function DataPenghuniPage() {
   const [availableKamar, setAvailableKamar] = useState([]);
   const [loading, setLoading] = useState(false);
 
+  const inferGedungByPrefix = (roomCode) => {
+    const code = (roomCode || "").toUpperCase();
+    if (code.startsWith("HJ")) return "Asrama Hijau";
+    if (code.startsWith("OR")) return "Asrama Orange";
+    if (code.startsWith("RS")) return "Asrama Roesma M. Sjaaf";
+    if (code.startsWith("MP")) return "Asrama Menpera";
+    if (code.startsWith("PP")) return "Asrama PUPERA 1";
+    if (code.startsWith("RW")) return "Asrama Rusunawa";
+    if (code.startsWith("RPX")) return "Asrama RPX";
+    return "Asrama Hijau";
+  };
+
   const loadPenghuni = async () => {
     try {
       setLoading(true);
-      const data = await getUsers();
+      const [data, gedungs, kamars] = await Promise.all([
+        getUsers(),
+        getGedung(),
+        getKamar()
+      ]);
+
+      const dbGedungs = Array.isArray(gedungs) ? gedungs : [];
+      const dbKamars = Array.isArray(kamars) ? kamars : [];
+      if (dbGedungs.length > 0) setAvailableGedung(dbGedungs);
+      if (dbKamars.length > 0) setAvailableKamar(dbKamars);
+
       if (Array.isArray(data)) {
         const filtered = data.filter(
           (u) => u.role?.toLowerCase() === "penghuni" || u.role?.toLowerCase() === "mahasiswa"
         );
         setPenghuniList(
           filtered.map((u) => {
-            const rawRoom = u.nomorKamar || "A-101";
+            const rawRoom = (u.nomorKamar || "HJ-101").trim();
+            const kInfo = dbKamars.find(
+              (k) => (k.noKamar || "").trim().toLowerCase() === rawRoom.toLowerCase()
+            );
+            const gInfo = kInfo
+              ? dbGedungs.find((g) => g.idGedung === kInfo.idGedung)
+              : null;
+            const gedungName = gInfo?.namaGedung || kInfo?.namaGedung || inferGedungByPrefix(rawRoom);
+
             const parts = rawRoom.split("-");
-            const gedungPrefix = parts[0] || "A";
-            const lantaiNumber = parts[1] ? parts[1].charAt(0) : "1";
+            const parsedFloor = parts[1] ? parts[1].charAt(0) : "1";
+            const lantaiNumber = String(kInfo?.lantai || parsedFloor || "1");
 
             return {
               id: u.idUser,
@@ -45,10 +77,10 @@ export default function DataPenghuniPage() {
               nim: u.nim,
               asal: u.asal || "Padang",
               jk: u.jenisKelamin?.toLowerCase().startsWith("p") ? "P" : "L",
-              gedung: `Gedung ${gedungPrefix}`,
+              gedung: gedungName,
               lantai: lantaiNumber,
               kamar: rawRoom,
-              lokasi: `Kamar ${rawRoom}`,
+              lokasi: `${gedungName} · ${rawRoom} (Lt. ${lantaiNumber})`,
               status: "Aktif"
             };
           })
@@ -63,8 +95,6 @@ export default function DataPenghuniPage() {
 
   useEffect(() => {
     loadPenghuni();
-    getGedung().then((g) => { if (Array.isArray(g)) setAvailableGedung(g); });
-    getKamar().then((k) => { if (Array.isArray(k)) setAvailableKamar(k); });
   }, []);
 
   const [formData, setFormData] = useState({
@@ -162,16 +192,53 @@ export default function DataPenghuniPage() {
     }
   };
 
+  // Opsi dropdown berjenjang: Gedung -> Lantai -> Kamar
+  const gedungFilterOptions = availableGedung.length > 0
+    ? availableGedung.map((g) => g.namaGedung)
+    : Array.from(new Set(penghuniList.map((p) => p.gedung).filter(Boolean)));
+
+  const lantaiFilterOptions = Array.from(
+    new Set([
+      ...availableKamar
+        .filter((k) => gedungFilter === "Semua Gedung" || k.namaGedung === gedungFilter)
+        .map((k) => String(k.lantai)),
+      ...penghuniList
+        .filter((p) => gedungFilter === "Semua Gedung" || p.gedung === gedungFilter)
+        .map((p) => String(p.lantai))
+    ])
+  )
+    .filter(Boolean)
+    .sort((a, b) => Number(a) - Number(b));
+
+  const kamarFilterOptions = Array.from(
+    new Set(
+      penghuniList
+        .filter(
+          (p) =>
+            (gedungFilter === "Semua Gedung" || p.gedung === gedungFilter) &&
+            (lantaiFilter === "Semua Lantai" || String(p.lantai) === String(lantaiFilter))
+        )
+        .map((p) => (p.kamar || "").trim())
+    )
+  )
+    .filter(Boolean)
+    .sort();
+
   const filteredList = penghuniList.filter((item) => {
     const matchSearch =
       item.nama.toLowerCase().includes(searchQuery.toLowerCase()) ||
       item.nim.toLowerCase().includes(searchQuery.toLowerCase()) ||
       item.email.toLowerCase().includes(searchQuery.toLowerCase());
     const matchGedung =
-      gedungFilter === "Semua Gedung" || item.lokasi.includes(gedungFilter);
+      gedungFilter === "Semua Gedung" || item.gedung === gedungFilter;
+    const matchLantai =
+      lantaiFilter === "Semua Lantai" || String(item.lantai) === String(lantaiFilter);
+    const matchKamar =
+      kamarFilter === "Semua Kamar" ||
+      (item.kamar || "").trim().toLowerCase() === kamarFilter.trim().toLowerCase();
     const matchStatus =
       statusFilter === "Semua Status" || item.status === statusFilter;
-    return matchSearch && matchGedung && matchStatus;
+    return matchSearch && matchGedung && matchLantai && matchKamar && matchStatus;
   });
 
   const fontStack = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif';
@@ -260,10 +327,14 @@ export default function DataPenghuniPage() {
             />
           </div>
 
-          {/* Gedung */}
+          {/* Filter 1: Gedung */}
           <select
             value={gedungFilter}
-            onChange={(e) => setGedungFilter(e.target.value)}
+            onChange={(e) => {
+              setGedungFilter(e.target.value);
+              setLantaiFilter("Semua Lantai");
+              setKamarFilter("Semua Kamar");
+            }}
             style={{
               padding: "8px 12px",
               borderRadius: "12px",
@@ -275,14 +346,61 @@ export default function DataPenghuniPage() {
               fontFamily: fontStack
             }}
           >
-            <option value="Semua Gedung">Semua Asrama</option>
-            <option value="Asrama Hijau">Asrama Hijau (Putra)</option>
-            <option value="Asrama Orange">Asrama Orange (Putra)</option>
-            <option value="Asrama Roesma M. Sjaaf">Asrama Roesma M. Sjaaf (Putri)</option>
-            <option value="Asrama Menpera">Asrama Menpera (Putri)</option>
-            <option value="Asrama PUPERA 1">Asrama PUPERA 1 (Putri)</option>
-            <option value="Asrama Rusunawa">Asrama Rusunawa (Putri)</option>
-            <option value="Asrama RPX">Asrama RPX (Putri)</option>
+            <option value="Semua Gedung">Semua Gedung</option>
+            {gedungFilterOptions.map((gName) => (
+              <option key={gName} value={gName}>
+                {gName}
+              </option>
+            ))}
+          </select>
+
+          {/* Filter 2: Lantai */}
+          <select
+            value={lantaiFilter}
+            onChange={(e) => {
+              setLantaiFilter(e.target.value);
+              setKamarFilter("Semua Kamar");
+            }}
+            style={{
+              padding: "8px 12px",
+              borderRadius: "12px",
+              border: "1px solid #e5e5ea",
+              backgroundColor: "#f2f2f7",
+              fontSize: "13px",
+              color: "#1c1c1e",
+              outline: "none",
+              fontFamily: fontStack
+            }}
+          >
+            <option value="Semua Lantai">Semua Lantai</option>
+            {lantaiFilterOptions.map((fl) => (
+              <option key={fl} value={fl}>
+                Lantai {fl}
+              </option>
+            ))}
+          </select>
+
+          {/* Filter 3: Kamar */}
+          <select
+            value={kamarFilter}
+            onChange={(e) => setKamarFilter(e.target.value)}
+            style={{
+              padding: "8px 12px",
+              borderRadius: "12px",
+              border: "1px solid #e5e5ea",
+              backgroundColor: "#f2f2f7",
+              fontSize: "13px",
+              color: "#1c1c1e",
+              outline: "none",
+              fontFamily: fontStack
+            }}
+          >
+            <option value="Semua Kamar">Semua Kamar</option>
+            {kamarFilterOptions.map((km) => (
+              <option key={km} value={km}>
+                Kamar {km}
+              </option>
+            ))}
           </select>
 
           {/* Status */}

@@ -1,9 +1,8 @@
 import { useState, useEffect, useRef } from "react";
-import { ChevronDown, User, LogOut, Camera, Menu } from "lucide-react";
+import { ChevronDown, LogOut, Menu } from "lucide-react";
 
 export default function RoleTopHeader({
   user,
-  setActiveTab,
   onLogout,
   currentTabLabel,
   onToggleMobileMenu
@@ -45,7 +44,6 @@ export default function RoleTopHeader({
   const displayName = user?.displayName || user?.name || "Pengguna MyNAVA";
   const userRole = (user?.role || "penghuni").toLowerCase();
   const userNim = user?.nim || "";
-  const userEmail = user?.email || (userNim ? `${userNim.toLowerCase()}@mahasiswa.ac.id` : "user@mynava.ac.id");
 
   const roleBadge =
     userRole === "admin"
@@ -100,37 +98,7 @@ export default function RoleTopHeader({
         )}
       </div>
 
-      {/* Kanan Atas */}
-      {userRole === "penghuni" ? (
-        <button
-          type="button"
-          onClick={() => {
-            if (onLogout) onLogout();
-          }}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-            backgroundColor: "#fef2f2",
-            border: "1px solid #fecaca",
-            borderRadius: "24px",
-            padding: "8px 16px",
-            color: "#dc2626",
-            fontSize: "13px",
-            fontWeight: "600",
-            cursor: "pointer",
-            boxShadow: "0 2px 6px rgba(239, 68, 68, 0.08)",
-            transition: "all 0.15s ease",
-            flexShrink: 0
-          }}
-          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#fee2e2")}
-          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "#fef2f2")}
-          title="Keluar dari akun"
-        >
-          <LogOut size={15} color="#dc2626" />
-          <span>Logout</span>
-        </button>
-      ) : (
+      {/* Kanan Atas: Seragam untuk semua role, klik hanya menampilkan menu Logout */}
       <div style={{ position: "relative" }} ref={dropdownRef}>
         <button
           type="button"
@@ -147,7 +115,7 @@ export default function RoleTopHeader({
             boxShadow: "0 2px 6px rgba(0,0,0,0.03)",
             transition: "all 0.15s ease"
           }}
-          title="Klik untuk membuka menu profil"
+          title="Menu akun"
         >
           {/* Avatar Ring */}
           <div
@@ -177,7 +145,7 @@ export default function RoleTopHeader({
             )}
           </div>
 
-        {/* User Name & Role Pill */}
+          {/* User Name & Role Pill */}
           <div className="role-header-breadcrumb" style={{ textAlign: "left", display: "flex", flexDirection: "column", gap: "1px" }}>
             <span
               style={{
@@ -215,141 +183,53 @@ export default function RoleTopHeader({
           />
         </button>
 
-        {/* Apple HIG Profile Dropdown */}
+        {/* Dropdown Menu: Hanya menampilkan menu Logout */}
         {showDropdown && (
           <div
             style={{
               position: "absolute",
               right: 0,
               top: "48px",
-              width: "260px",
+              width: "180px",
               backgroundColor: "#ffffff",
-              borderRadius: "18px",
-              boxShadow: "0 12px 36px -4px rgba(0,0,0,0.12), 0 2px 10px rgba(0,0,0,0.06)",
+              borderRadius: "14px",
+              boxShadow: "0 12px 32px -4px rgba(0,0,0,0.12), 0 2px 10px rgba(0,0,0,0.06)",
               border: "1px solid rgba(0,0,0,0.08)",
-              padding: "10px",
-              zIndex: 100,
-              display: "flex",
-              flexDirection: "column",
-              gap: "4px"
+              padding: "6px",
+              zIndex: 100
             }}
           >
-            {/* User Overview */}
-            <div
-              style={{
-                padding: "10px 12px",
-                backgroundColor: "#f8fafc",
-                borderRadius: "12px",
-                border: "1px solid #f1f5f9"
+            <button
+              type="button"
+              onClick={() => {
+                setShowDropdown(false);
+                if (onLogout) onLogout();
               }}
+              style={{
+                width: "100%",
+                display: "flex",
+                alignItems: "center",
+                gap: "10px",
+                padding: "10px 12px",
+                backgroundColor: "transparent",
+                border: "none",
+                borderRadius: "10px",
+                color: "#ef4444",
+                fontSize: "13px",
+                fontWeight: "600",
+                cursor: "pointer",
+                textAlign: "left",
+                transition: "background-color 0.12s ease"
+              }}
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#fef2f2")}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
             >
-              <div style={{ fontSize: "13px", fontWeight: "700", color: "#0f172a" }}>
-                {displayName}
-              </div>
-              <div style={{ fontSize: "11.5px", color: "#64748b", marginTop: "2px", wordBreak: "break-all" }}>
-                {userEmail}
-              </div>
-              {user?.room && (
-                <div style={{ fontSize: "11px", color: "#007aff", fontWeight: "600", marginTop: "4px" }}>
-                  Kamar {user.room}
-                </div>
-              )}
-            </div>
-
-            {/* Menu Options */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "2px", marginTop: "4px" }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowDropdown(false);
-                  if (setActiveTab) setActiveTab("profil");
-                }}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "10px",
-                  padding: "9px 12px",
-                  backgroundColor: "transparent",
-                  border: "none",
-                  borderRadius: "10px",
-                  color: "#1e293b",
-                  fontSize: "12.5px",
-                  fontWeight: "600",
-                  cursor: "pointer",
-                  textAlign: "left",
-                  transition: "background-color 0.12s ease"
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f1f5f9")}
-                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-              >
-                <User size={15} color="#007aff" />
-                <span>Profil & Kata Sandi</span>
-              </button>
-
-              {userRole === "penghuni" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowDropdown(false);
-                    if (setActiveTab) setActiveTab("profil");
-                  }}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "10px",
-                    padding: "9px 12px",
-                    backgroundColor: "transparent",
-                    border: "none",
-                    borderRadius: "10px",
-                    color: "#1e293b",
-                    fontSize: "12.5px",
-                    fontWeight: "600",
-                    cursor: "pointer",
-                    textAlign: "left",
-                    transition: "background-color 0.12s ease"
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f1f5f9")}
-                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-                >
-                  <Camera size={15} color="#10b981" />
-                  <span>Pengaturan Biometrik Wajah</span>
-                </button>
-              )}
-
-              <div style={{ height: "1px", backgroundColor: "#f1f5f9", margin: "4px 0" }} />
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowDropdown(false);
-                  if (onLogout) onLogout();
-                }}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "10px",
-                  padding: "9px 12px",
-                  backgroundColor: "transparent",
-                  border: "none",
-                  borderRadius: "10px",
-                  color: "#ef4444",
-                  fontSize: "12.5px",
-                  fontWeight: "600",
-                  cursor: "pointer",
-                  textAlign: "left",
-                  transition: "background-color 0.12s ease"
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#fef2f2")}
-                onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-              >
-                <LogOut size={15} color="#ef4444" />
-                <span>Keluar dari Akun</span>
-              </button>
-            </div>
+              <LogOut size={15} color="#ef4444" />
+              <span>Logout</span>
+            </button>
           </div>
         )}
       </div>
-      )}
     </header>
   );
 }

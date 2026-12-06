@@ -17,7 +17,7 @@ import {
   Filter
 } from "lucide-react";
 import { getRekapPresensi, getGedungFasil } from "../../services/api";
-import { downloadExcelHtml, downloadCSV, printOfficialDocument } from "../../utils/exportUtils";
+import { downloadExcelHtml, printOfficialDocument } from "../../utils/exportUtils";
 import { showToast } from "../../utils/toast";
 
 export default function RekapKehadiranPage({ user }) {
@@ -230,54 +230,35 @@ export default function RekapKehadiranPage({ user }) {
     const cleanBuildingName = (gedungInfo.namaGedung || "Asrama").replace(/\s+/g, "_");
     const floorLabel = selectedFloor === "all" ? "Semua_Lantai" : `Lantai_${selectedFloor}`;
     const filterTag = activeStatusCard !== "semua" ? `_${activeStatusCard.toUpperCase()}` : "";
-    const filename = `Rekap_Kehadiran_${cleanBuildingName}_${floorLabel}${filterTag}_${new Date().toISOString().slice(0, 10)}.xls`;
-    const title = `REKAPITULASI KEHADIRAN MAHASISWA ${gedungInfo.namaGedung.toUpperCase()} (BINAAN FASILITATOR)`;
+    const filename = `Laporan_Kehadiran_${cleanBuildingName}_${floorLabel}${filterTag}_${new Date().toISOString().slice(0, 10)}.xls`;
+    const title = `REKAPITULASI KEHADIRAN MAHASISWA ${gedungInfo.namaGedung.toUpperCase()}`;
 
-    const success = downloadExcelHtml(filename, title, headers, rows);
+    const fHadir = filteredList.reduce((acc, s) => acc + (s.hadir || 0), 0);
+    const fIzin = filteredList.reduce((acc, s) => acc + (s.izin || 0), 0);
+    const fSakit = filteredList.reduce((acc, s) => acc + (s.sakit || 0), 0);
+    const fAlpha = filteredList.reduce((acc, s) => acc + (s.alpha || 0), 0);
+    const fAvg = filteredList.length > 0
+      ? Math.round(filteredList.reduce((acc, s) => acc + (s.percentage || 0), 0) / filteredList.length)
+      : 0;
+    const floorText = selectedFloor === "all" ? "Semua Lantai (1 Gedung Penuh)" : `Lantai ${selectedFloor}`;
+
+    const success = downloadExcelHtml(filename, title, headers, rows, {
+      subtitle: "Laporan Monitoring Kehadiran Mahasiswa Binaan Fasilitator Asrama Universitas Andalas",
+      metaInfo: [
+        { label: "Gedung Asrama Binaan", value: `${gedungInfo.namaGedung} (Cakupan 1 Gedung Penuh)` },
+        { label: "Cakupan Lantai", value: floorText },
+        { label: "Fasilitator Penanggung Jawab", value: user?.nama || user?.displayName || "Fasilitator Asrama" },
+        { label: "Total Mahasiswa Ditampilkan", value: `${filteredList.length} Orang (Filter: ${activeStatusCard.toUpperCase()})` },
+        { label: "Ringkasan Kehadiran", value: `${fHadir} Hadir · ${fIzin} Izin · ${fSakit} Sakit · ${fAlpha} Alpha (Rata-rata: ${fAvg}%)` }
+      ],
+      summaryRow: ["-", "-", "-", "TOTAL / RATA-RATA", `${filteredList.length} Orang`, gedungInfo.namaGedung, fHadir, fIzin, fSakit, fAlpha, `${fAvg}%`, "-", "-"],
+      signerName: user?.nama || user?.displayName || "Fasilitator Gedung",
+      signerRole: `Fasilitator Pendamping ${gedungInfo.namaGedung}`
+    });
     if (success) {
       setDownloadSuccess(true);
       setTimeout(() => setDownloadSuccess(false), 3500);
     }
-  };
-
-  // Ekspor CSV (.csv)
-  const handleExportCSV = () => {
-    if (filteredList.length === 0) {
-      showToast("Tidak ada data kehadiran untuk diunduh.", "warning");
-      return;
-    }
-
-    const headers = [
-      "No",
-      "Lantai",
-      "Nomor Kamar",
-      "Nama Mahasiswa",
-      "NIM",
-      "Gedung",
-      "Hadir",
-      "Izin",
-      "Sakit",
-      "Alpha",
-      "Kepatuhan (%)"
-    ];
-
-    const rows = filteredList.map((s, idx) => [
-      idx + 1,
-      s.lantai,
-      s.nomorKamar || s.room,
-      s.nama || s.name,
-      s.nim,
-      gedungInfo.namaGedung,
-      s.hadir || 0,
-      s.izin || 0,
-      s.sakit || 0,
-      s.alpha || 0,
-      `${s.percentage || 0}%`
-    ]);
-
-    const cleanBuildingName = (gedungInfo.namaGedung || "Asrama").replace(/\s+/g, "_");
-    const filterTag = activeStatusCard !== "semua" ? `_${activeStatusCard.toUpperCase()}` : "";
-    downloadCSV(`Rekap_${cleanBuildingName}${filterTag}_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
   };
 
   // Cetak Dokumen Resmi PDF
@@ -288,7 +269,6 @@ export default function RekapKehadiranPage({ user }) {
     }
 
     const headers = [
-      "No",
       "Lantai & Kamar",
       "Nama Mahasiswa",
       "NIM",
@@ -299,8 +279,7 @@ export default function RekapKehadiranPage({ user }) {
       "Kepatuhan"
     ];
 
-    const rows = filteredList.map((s, idx) => [
-      idx + 1,
+    const rows = filteredList.map((s) => [
       `Lt. ${s.lantai} · ${s.nomorKamar || s.room}`,
       s.nama || s.name,
       s.nim,
@@ -311,6 +290,13 @@ export default function RekapKehadiranPage({ user }) {
       `${s.percentage || 0}%`
     ]);
 
+    const fHadir = filteredList.reduce((acc, s) => acc + (s.hadir || 0), 0);
+    const fIzin = filteredList.reduce((acc, s) => acc + (s.izin || 0), 0);
+    const fSakit = filteredList.reduce((acc, s) => acc + (s.sakit || 0), 0);
+    const fAlpha = filteredList.reduce((acc, s) => acc + (s.alpha || 0), 0);
+    const fAvg = filteredList.length > 0
+      ? Math.round(filteredList.reduce((acc, s) => acc + (s.percentage || 0), 0) / filteredList.length)
+      : 0;
     const floorText = selectedFloor === "all" ? "Semua Lantai (1 Gedung Penuh)" : `Lantai ${selectedFloor}`;
 
     printOfficialDocument({
@@ -319,14 +305,14 @@ export default function RekapKehadiranPage({ user }) {
       metaInfo: [
         { label: "Gedung Asrama Binaan", value: `${gedungInfo.namaGedung} (Cakupan 1 Gedung Penuh)` },
         { label: "Cakupan Lantai", value: floorText },
-        { label: "Fasilitator Penanggung Jawab", value: user?.nama || "Fasilitator Asrama" },
+        { label: "Fasilitator Penanggung Jawab", value: user?.nama || user?.displayName || "Fasilitator Asrama" },
         { label: "Total Mahasiswa Ditampilkan", value: `${filteredList.length} Orang (Filter: ${activeStatusCard.toUpperCase()})` },
-        { label: "Ringkasan Kehadiran Periode Ini", value: `${totalHadir} Hadir · ${totalIzin} Izin · ${totalSakit} Sakit · ${totalAlpha} Alpha (Rata-rata: ${avgPercentage}%)` },
-        { label: "Tanggal Cetak", value: new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) }
+        { label: "Ringkasan Kehadiran Periode Ini", value: `${fHadir} Hadir · ${fIzin} Izin · ${fSakit} Sakit · ${fAlpha} Alpha (Rata-rata: ${fAvg}%)` }
       ],
       headers,
       rows,
-      signerName: user?.nama || "Fasilitator Gedung",
+      summaryRow: ["-", "TOTAL / RATA-RATA", `${filteredList.length} Mahasiswa`, fHadir, fIzin, fSakit, fAlpha, `${fAvg}%`],
+      signerName: user?.nama || user?.displayName || "Fasilitator Gedung",
       signerRole: `Fasilitator Pendamping ${gedungInfo.namaGedung}`
     });
   };
@@ -391,29 +377,8 @@ export default function RekapKehadiranPage({ user }) {
               fontFamily: fontStack
             }}
           >
-            <Download size={16} />
-            <span>Unduh Excel (.xls)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportCSV}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "6px",
-              backgroundColor: "#ffffff",
-              color: "#0f172a",
-              border: "1px solid #cbd5e1",
-              borderRadius: "10px",
-              padding: "10px 14px",
-              fontSize: "13px",
-              fontWeight: "600",
-              cursor: "pointer"
-            }}
-          >
-            <FileSpreadsheet size={15} color="#059669" />
-            <span>CSV</span>
+            <FileSpreadsheet size={16} />
+            <span>Unduh Laporan (.xls)</span>
           </button>
 
           <button

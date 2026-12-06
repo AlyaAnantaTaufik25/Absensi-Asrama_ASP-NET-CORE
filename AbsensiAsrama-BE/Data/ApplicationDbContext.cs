@@ -225,6 +225,11 @@ public class ApplicationDbContext : DbContext
                 .HasMaxLength(50)
                 .HasDefaultValue("Menunggu");
 
+            entity.Property(p => p.WaktuIzin)
+                .HasColumnName("waktu_izin")
+                .HasMaxLength(100)
+                .HasDefaultValue("Seharian Full");
+
             entity.HasOne<User>()
                 .WithMany()
                 .HasForeignKey(p => p.Nim)

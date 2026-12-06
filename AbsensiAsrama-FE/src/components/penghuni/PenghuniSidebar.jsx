@@ -3,7 +3,7 @@ import {
   Camera,
   FileText,
   Calendar,
-  User,
+  Settings,
   X
 } from "lucide-react";
 import "./PenghuniSidebar.css";
@@ -32,8 +32,8 @@ export default function PenghuniSidebar({ activeTab, setActiveTab, mobileOpen = 
     },
     {
       id: "profil",
-      label: "Profil Saya",
-      icon: User
+      label: "Pengaturan",
+      icon: Settings
     }
   ];
 
